@@ -1,0 +1,3949 @@
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import {
+  Send,
+  Link2,
+  Sparkles,
+  CalendarClock,
+  BarChart3,
+  Settings,
+  LogOut,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Trash2,
+  Upload,
+  X,
+  ExternalLink,
+  SlidersHorizontal,
+  Loader2,
+  Clock,
+  FileEdit,
+  Save,
+  Eye,
+  Heart,
+  MessageCircle,
+  TrendingUp,
+  Users,
+  ArrowUpDown,
+  AlertTriangle,
+  Layers,
+  Download,
+  Copy,
+  ShieldCheck,
+  Code2,
+  Menu,
+  Check,
+  Play,
+  Globe,
+  ThumbsUp,
+  Repeat2,
+  Bookmark,
+  MoreHorizontal,
+  ArrowRight,
+  Lock,
+  Server,
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from 'recharts';
+import { initializeApp, getApps } from 'firebase/app';
+import {
+  getAuth,
+  signInAnonymously,
+  signInWithCustomToken,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  onSnapshot,
+  collection,
+} from 'firebase/firestore';
+
+// ============================================================================
+// FIREBASE INITIALIZATION (OUTSIDE COMPONENT - GUARDED FOR SANDBOX/STANDALONE)
+// ============================================================================
+
+let firebaseApp = null;
+let firebaseAuth = null;
+let firebaseDb = null;
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'crosspost-studio-v1';
+
+try {
+  if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+    const parsedConfig =
+      typeof __firebase_config === 'string'
+        ? JSON.parse(__firebase_config)
+        : __firebase_config;
+    firebaseApp = getApps().length ? getApps()[0] : initializeApp(parsedConfig);
+    firebaseAuth = getAuth(firebaseApp);
+    firebaseDb = getFirestore(firebaseApp);
+  }
+} catch (err) {
+  console.warn('Firebase not configured; running in instant Studio mode:', err.message);
+}
+
+// ============================================================================
+// CONSTANTS & STARTER WORKSPACE DATA
+// ============================================================================
+
+const PLATFORM_META = {
+  instagram: {
+    id: 'instagram',
+    label: 'Instagram',
+    short: 'IG',
+    badge: 'bg-pink-50 text-pink-700 border-pink-200',
+    avatarBg: 'from-pink-500 to-amber-500',
+    tokenHealth: 'Active • Permanent Page Token',
+  },
+  facebook: {
+    id: 'facebook',
+    label: 'Facebook Page',
+    short: 'FB',
+    badge: 'bg-blue-50 text-blue-700 border-blue-200',
+    avatarBg: 'from-blue-600 to-indigo-500',
+    tokenHealth: 'Active • Permanent Page Token',
+  },
+  x: {
+    id: 'x',
+    label: 'X (Twitter)',
+    short: 'X',
+    badge: 'bg-neutral-100 text-neutral-900 border-neutral-300',
+    avatarBg: 'from-neutral-900 to-neutral-700',
+    tokenHealth: 'Active • Auto-Refresh',
+  },
+  youtube: {
+    id: 'youtube',
+    label: 'YouTube',
+    short: 'YT',
+    badge: 'bg-red-50 text-red-700 border-red-200',
+    avatarBg: 'from-red-600 to-rose-500',
+    tokenHealth: 'Active • Auto-Refresh',
+  },
+};
+
+function generate14DaySeries(baseIg, baseFb) {
+  const series = [];
+  const today = new Date('2026-12-24T09:00:00+05:30');
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    const wave = Math.sin(i * 0.7) * 0.22 + 1;
+    const igReach = Math.round(baseIg * wave + ((13 - i) * 140));
+    const fbReach = Math.round(baseFb * (1.15 - (wave - 1) * 0.5) + ((13 - i) * 95));
+    series.push({
+      date: d.toISOString().slice(0, 10),
+      instagramReach: igReach,
+      facebookReach: fbReach,
+      totalReach: igReach + fbReach,
+      views: Math.round((igReach + fbReach) * 1.45),
+      engagements: Math.round((igReach + fbReach) * 0.085),
+    });
+  }
+  return series;
+}
+
+const INITIAL_WORKSPACES = [
+  {
+    id: 'ws_main_brand',
+    name: 'Main Brand Studio',
+    timezone: 'Asia/Kolkata',
+    defaultLanguage: 'English',
+    defaultTone: 'Viral & Engaging',
+    backendApiUrl: '',
+    scheduleConfig: {
+      timezone: 'Asia/Kolkata',
+      daysOfWeek: [1, 2, 3, 4, 5, 6, 7],
+      times: ['09:00', '14:00', '20:00'],
+    },
+    accounts: [
+      {
+        id: 'ig_main_1',
+        platform: 'instagram',
+        displayName: 'Main Brand Official',
+        username: '@mainbrand.in',
+        followersCount: 42800,
+        status: 'connected',
+        tokenHealth: 'Active • Permanent Page Token',
+      },
+      {
+        id: 'ig_main_2',
+        platform: 'instagram',
+        displayName: 'Brand Reels Hub',
+        username: '@brandreelshub',
+        followersCount: 18400,
+        status: 'connected',
+        tokenHealth: 'Active • Permanent Page Token',
+      },
+      {
+        id: 'fb_main_1',
+        platform: 'facebook',
+        displayName: 'Main Brand Page',
+        username: 'fb.com/mainbrandin',
+        followersCount: 31200,
+        status: 'connected',
+        tokenHealth: 'Active • Permanent Page Token',
+      },
+      {
+        id: 'fb_main_2',
+        platform: 'facebook',
+        displayName: 'Main Brand Community',
+        username: 'fb.com/mainbrandhub',
+        followersCount: 12900,
+        status: 'connected',
+        tokenHealth: 'Active • Permanent Page Token',
+      },
+      {
+        id: 'x_main_1',
+        platform: 'x',
+        displayName: 'Main Brand',
+        username: '@mainbrandhq',
+        followersCount: 22100,
+        status: 'connected',
+        tokenHealth: 'Active • Auto-Refresh',
+      },
+      {
+        id: 'yt_main_1',
+        platform: 'youtube',
+        displayName: 'Main Brand TV',
+        username: '@MainBrandTV',
+        followersCount: 54600,
+        status: 'connected',
+        tokenHealth: 'Active • Auto-Refresh',
+      },
+    ],
+    presets: [
+      {
+        id: 'preset_meta_all',
+        name: 'All IG & FB Pages',
+        accountIds: ['ig_main_1', 'ig_main_2', 'fb_main_1', 'fb_main_2'],
+        defaultHashtags: ['#mainbrand', '#creatorworkflow', '#dailyupdates'],
+      },
+      {
+        id: 'preset_hindi_reels',
+        name: 'Reels + Shorts Blast',
+        accountIds: ['ig_main_2', 'yt_main_1'],
+        defaultHashtags: ['#reelsindia', '#youtubeshorts', '#trending'],
+      },
+    ],
+    sources: [
+      {
+        id: 'src_ig_1',
+        platform: 'instagram',
+        handleOrUrl: '@techcreators.daily',
+        displayName: 'Tech Creators Daily',
+        handle: '@techcreators.daily',
+        followersCount: 185000,
+        lastSyncedAt: '2026-12-24T03:00:00.000Z',
+        cachedPosts: [
+          {
+            remoteId: 'ig_src_101',
+            platform: 'instagram',
+            authorHandle: '@techcreators.daily',
+            mediaType: 'CAROUSEL_ALBUM',
+            caption:
+              '5 workflow automations every solo creator should set up before 2027. Stop manually uploading the same video 6 times a day.',
+            permalink: 'https://instagram.com/p/demo101',
+            likeCount: 4820,
+            commentsCount: 194,
+          },
+          {
+            remoteId: 'ig_src_102',
+            platform: 'instagram',
+            authorHandle: '@techcreators.daily',
+            mediaType: 'REELS',
+            caption:
+              'Why consistent 2:00 PM & 8:00 PM IST posting slots outperformed random uploads by 3.1x in our 30-day test.',
+            permalink: 'https://instagram.com/reel/demo102',
+            likeCount: 9120,
+            commentsCount: 312,
+          },
+        ],
+      },
+      {
+        id: 'src_yt_1',
+        platform: 'youtube',
+        handleOrUrl: 'https://youtube.com/@CreatorLabHQ',
+        displayName: 'Creator Lab HQ',
+        handle: '@CreatorLabHQ',
+        followersCount: 310000,
+        lastSyncedAt: '2026-12-24T02:30:00.000Z',
+        cachedPosts: [
+          {
+            remoteId: 'yt_src_201',
+            platform: 'youtube',
+            authorHandle: '@CreatorLabHQ',
+            mediaType: 'VIDEO',
+            caption:
+              'How to repurpose 1 YouTube Short into Instagram Reels, Facebook Posts, and X threads in under 5 minutes using AI.',
+            permalink: 'https://youtube.com/watch?v=demo201',
+            likeCount: 6400,
+            commentsCount: 240,
+          },
+        ],
+      },
+    ],
+    posts: [
+      {
+        id: 'post_pub_1',
+        caption:
+          'We just streamlined our entire social publishing pipeline — 1 click, 4 Meta accounts, zero tab switching. What tool saves you the most time this week?',
+        hashtags: ['#buildinpublic', '#socialmediatips', '#creatorworkflow', '#reelsindia'],
+        media: [],
+        targetAccountIds: ['ig_main_1', 'ig_main_2', 'fb_main_1', 'fb_main_2'],
+        status: 'published',
+        createdAt: '2026-12-22T08:30:00.000Z',
+        results: {
+          ig_main_1: {
+            accountId: 'ig_main_1',
+            platform: 'instagram',
+            displayName: 'Main Brand Official',
+            status: 'published',
+            remotePostId: '180291827361',
+            permalink: 'https://instagram.com/p/C9xDemo1',
+            publishedAt: '2026-12-22T08:31:00.000Z',
+            insights: {
+              reach: 14820,
+              views: 21450,
+              likes: 1240,
+              comments: 86,
+              shares: 142,
+              saves: 318,
+              engagementRate: 12.05,
+              syncedAt: '2026-12-24T03:15:00.000Z',
+            },
+          },
+          ig_main_2: {
+            accountId: 'ig_main_2',
+            platform: 'instagram',
+            displayName: 'Brand Reels Hub',
+            status: 'published',
+            remotePostId: '180291827362',
+            permalink: 'https://instagram.com/p/C9xDemo2',
+            publishedAt: '2026-12-22T08:31:02.000Z',
+            insights: {
+              reach: 7450,
+              views: 11200,
+              likes: 590,
+              comments: 41,
+              shares: 65,
+              saves: 129,
+              engagementRate: 11.07,
+              syncedAt: '2026-12-24T03:15:00.000Z',
+            },
+          },
+          fb_main_1: {
+            accountId: 'fb_main_1',
+            platform: 'facebook',
+            displayName: 'Main Brand Page',
+            status: 'published',
+            remotePostId: '1029384756_991',
+            permalink: 'https://facebook.com/1029384756_991',
+            publishedAt: '2026-12-22T08:31:03.000Z',
+            insights: {
+              reach: 9840,
+              views: 13100,
+              likes: 615,
+              comments: 54,
+              shares: 88,
+              saves: 0,
+              engagementRate: 7.69,
+              syncedAt: '2026-12-24T03:15:00.000Z',
+            },
+          },
+          fb_main_2: {
+            accountId: 'fb_main_2',
+            platform: 'facebook',
+            displayName: 'Main Brand Community',
+            status: 'published',
+            remotePostId: '1029384756_992',
+            permalink: 'https://facebook.com/1029384756_992',
+            publishedAt: '2026-12-22T08:31:04.000Z',
+            insights: {
+              reach: 4120,
+              views: 5600,
+              likes: 280,
+              comments: 29,
+              shares: 31,
+              saves: 0,
+              engagementRate: 8.25,
+              syncedAt: '2026-12-24T03:15:00.000Z',
+            },
+          },
+        },
+      },
+      {
+        id: 'post_sched_1',
+        caption:
+          'Holiday Creator Checklist: batch your captions on Sunday, auto-queue your 2 PM & 8 PM IST slots, and let the scheduler handle the rest.',
+        hashtags: ['#contentcalendar', '#automation', '#digitalmarketing'],
+        media: [],
+        targetAccountIds: ['ig_main_1', 'fb_main_1', 'x_main_1'],
+        status: 'scheduled',
+        scheduledForIso: '2026-12-24T14:30:00.000Z',
+        createdAt: '2026-12-23T11:00:00.000Z',
+        results: {},
+      },
+      {
+        id: 'post_draft_1',
+        caption:
+          'Draft note: Share behind-the-scenes breakdown of how we convert PNGs to Instagram-safe JPEG automatically before publishing.',
+        hashtags: ['#devtools', '#indiehackers'],
+        media: [],
+        targetAccountIds: ['ig_main_1', 'x_main_1'],
+        status: 'draft',
+        scheduledForIso: null,
+        createdAt: '2026-12-23T15:00:00.000Z',
+        results: {},
+      },
+    ],
+    members: [
+      { uid: 'user_owner', displayName: 'You (Owner)', email: 'owner@mainbrand.in', role: 'owner' },
+      { uid: 'user_editor', displayName: 'Aarav Sharma', email: 'aarav@mainbrand.in', role: 'editor' },
+      { uid: 'user_viewer', displayName: 'Priya Nair', email: 'priya@mainbrand.in', role: 'viewer' },
+    ],
+    pendingInvites: [
+      { email: 'social.intern@mainbrand.in', role: 'editor', invitedAt: '2026-12-23T10:00:00.000Z' },
+    ],
+    dailyTrend: generate14DaySeries(4200, 2900),
+  },
+  {
+    id: 'ws_creator_net',
+    name: 'Creator Network',
+    timezone: 'Asia/Kolkata',
+    defaultLanguage: 'Hinglish',
+    defaultTone: 'Casual & Friendly',
+    backendApiUrl: '',
+    scheduleConfig: {
+      timezone: 'Asia/Kolkata',
+      daysOfWeek: [1, 2, 3, 4, 5, 6],
+      times: ['11:00', '19:30'],
+    },
+    accounts: [
+      {
+        id: 'ig_cn_1',
+        platform: 'instagram',
+        displayName: 'Creator Network IN',
+        username: '@creatornetwork.in',
+        followersCount: 65200,
+        status: 'connected',
+        tokenHealth: 'Active • Permanent Page Token',
+      },
+      {
+        id: 'fb_cn_1',
+        platform: 'facebook',
+        displayName: 'Creator Network Official',
+        username: 'fb.com/creatornetworkin',
+        followersCount: 28900,
+        status: 'connected',
+        tokenHealth: 'Active • Permanent Page Token',
+      },
+    ],
+    presets: [
+      {
+        id: 'preset_cn_all',
+        name: 'Network Meta Blast',
+        accountIds: ['ig_cn_1', 'fb_cn_1'],
+        defaultHashtags: ['#creatornetwork', '#indiacreators'],
+      },
+    ],
+    sources: [],
+    posts: [],
+    members: [
+      { uid: 'user_owner', displayName: 'You (Owner)', email: 'owner@mainbrand.in', role: 'owner' },
+    ],
+    pendingInvites: [],
+    dailyTrend: generate14DaySeries(6100, 3800),
+  },
+];
+
+// ============================================================================
+// UTILITY HELPERS (MEDIA PRE-FLIGHT, SLOT MATH, GEMINI API, SANITIZATION)
+// ============================================================================
+
+function formatNum(n) {
+  const num = Number(n || 0);
+  if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`;
+  if (num >= 1000) return `${(num / 1000).toFixed(1)}K`;
+  return String(num);
+}
+
+function sanitizeDocId(rawId, prefix = 'item') {
+  const id = typeof rawId === 'string' ? rawId.trim() : '';
+  if (/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return id;
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+// Client-Side Media Pre-Flight Pipeline: auto-converts PNG/WebP to white-bg JPEG & checks IG 4:5..1.91:1 ratio
+async function runClientMediaPreFlight(file) {
+  const isVideo = file.type.startsWith('video/');
+  const isImage = file.type.startsWith('image/');
+  if (!isVideo && !isImage) {
+    throw new Error(`Unsupported file type: ${file.type || file.name}`);
+  }
+
+  if (isVideo) {
+    return {
+      id: `media_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'video',
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      publicUrl: URL.createObjectURL(file),
+      convertedToJpeg: false,
+      instagramAspectSafe: true,
+    };
+  }
+
+  // Load image into HTML5 Canvas -> flatten transparent PNG/WebP onto white -> encode JPEG
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Failed to decode image.'));
+      el.src = objectUrl;
+    });
+
+    const maxDim = 1600;
+    let width = img.naturalWidth || img.width;
+    let height = img.naturalHeight || img.height;
+    if (width > maxDim || height > maxDim) {
+      const scale = Math.min(maxDim / width, maxDim / height);
+      width = Math.round(width * scale);
+      height = Math.round(height * scale);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+    const ratio = width / Math.max(height, 1);
+    const instagramAspectSafe = ratio >= 0.8 && ratio <= 1.91;
+
+    return {
+      id: `media_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'image',
+      name: file.name.replace(/\.[^.]+$/, '.jpg'),
+      mimeType: 'image/jpeg',
+      sizeBytes: Math.round((jpegDataUrl.length * 3) / 4),
+      width,
+      height,
+      publicUrl: jpegDataUrl,
+      convertedToJpeg: file.type !== 'image/jpeg',
+      instagramAspectSafe,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+// Compute next clash-free recurring slot
+function computeNextAvailableSlot(scheduleConfig, posts = []) {
+  const days = scheduleConfig?.daysOfWeek?.length ? scheduleConfig.daysOfWeek : [1, 2, 3, 4, 5, 6, 7];
+  const times = scheduleConfig?.times?.length ? [...scheduleConfig.times].sort() : ['09:00', '14:00', '20:00'];
+  const tz = scheduleConfig?.timezone || 'Asia/Kolkata';
+
+  const occupied = posts
+    .filter((p) => p.status === 'scheduled' && p.scheduledForIso)
+    .map((p) => new Date(p.scheduledForIso).getTime())
+    .filter((t) => !Number.isNaN(t));
+
+  const now = new Date();
+  const minAllowed = now.getTime() + 2 * 60 * 1000;
+  const clashMs = 5 * 60 * 1000;
+
+  for (let offset = 0; offset < 30; offset++) {
+    const candidate = new Date(now);
+    candidate.setDate(now.getDate() + offset);
+    // JS getDay(): 0=Sun..6=Sat -> convert to 1=Mon..7=Sun
+    const luxonDay = candidate.getDay() === 0 ? 7 : candidate.getDay();
+    if (!days.includes(luxonDay)) continue;
+
+    for (const timeStr of times) {
+      const [h, m] = timeStr.split(':').map(Number);
+      const slot = new Date(candidate);
+      slot.setHours(h, m, 0, 0);
+      if (slot.getTime() < minAllowed) continue;
+
+      const isTaken = occupied.some((occ) => Math.abs(occ - slot.getTime()) < clashMs);
+      if (!isTaken) {
+        return {
+          iso: slot.toISOString(),
+          localDisplay: slot.toLocaleString('en-IN', {
+            weekday: 'short',
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+            timeZone: tz,
+          }) + ` (${tz})`,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+// Gemini API Structured Output Call with Exponential Backoff
+async function callGeminiRewrite({
+  sourcePlatform,
+  sourceAuthor,
+  sourceUrl,
+  originalCaption,
+  language,
+  tone,
+  creditSource,
+  customInstructions,
+}) {
+  const apiKey = ''; // Runtime-provided in Canvas environment
+  const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+  const prompt = [
+    'You are a senior social media strategist repurposing content for cross-posting across Instagram, Facebook, X, and YouTube.',
+    `Target Language: ${language} (Hinglish = natural Hindi in Latin script; Hindi = Devanagari).`,
+    `Target Tone: ${tone}.`,
+    creditSource && sourceAuthor
+      ? `Include a subtle credit at the end of each caption: "Credit: ${sourceAuthor}".`
+      : 'Do not include source attribution unless central to the story.',
+    customInstructions ? `Custom Instructions: ${customInstructions}` : '',
+    `Source Platform: ${sourcePlatform}`,
+    sourceUrl ? `Source URL: ${sourceUrl}` : '',
+    sourceAuthor ? `Source Account: ${sourceAuthor}` : '',
+    `Original Caption / Context:\n"""\n${originalCaption || '(Analyze URL topic and create engaging social copy)'}\n"""`,
+    'Rules: Rewrite completely in fresh wording. Return exactly 3 distinct variants ("Short & Punchy", "Storytelling", "Engagement Question") with no hashtags inside caption text. Provide 5 highReach, 6 niche, and 4 localOrTopic hashtags starting with #. Keep xPost under 260 chars and youtubeTitle under 90 chars.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const payload = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          visualSummary: { type: 'STRING' },
+          bestTimeTip: { type: 'STRING' },
+          variants: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                style: { type: 'STRING' },
+                hook: { type: 'STRING' },
+                caption: { type: 'STRING' },
+              },
+              required: ['style', 'hook', 'caption'],
+            },
+          },
+          hashtags: {
+            type: 'OBJECT',
+            properties: {
+              highReach: { type: 'ARRAY', items: { type: 'STRING' } },
+              niche: { type: 'ARRAY', items: { type: 'STRING' } },
+              localOrTopic: { type: 'ARRAY', items: { type: 'STRING' } },
+            },
+            required: ['highReach', 'niche', 'localOrTopic'],
+          },
+          platformReady: {
+            type: 'OBJECT',
+            properties: {
+              xPost: { type: 'STRING' },
+              youtubeTitle: { type: 'STRING' },
+              instagramAltText: { type: 'STRING' },
+            },
+            required: ['xPost', 'youtubeTitle', 'instagramAltText'],
+          },
+        },
+        required: ['visualSummary', 'bestTimeTip', 'variants', 'hashtags', 'platformReady'],
+      },
+    },
+  };
+
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) throw new Error('Empty Gemini response');
+      const parsed = JSON.parse(rawText);
+
+      const norm = (arr = []) =>
+        arr
+          .map((t) => String(t || '').trim().replace(/\s+/g, ''))
+          .filter(Boolean)
+          .map((t) => (t.startsWith('#') ? t : `#${t}`));
+
+      const highReach = norm(parsed.hashtags?.highReach);
+      const niche = norm(parsed.hashtags?.niche);
+      const localOrTopic = norm(parsed.hashtags?.localOrTopic);
+      const all = Array.from(new Set([...highReach, ...niche, ...localOrTopic])).slice(0, 20);
+
+      return {
+        modelUsed: 'gemini-3-flash-preview',
+        visualSummary: parsed.visualSummary,
+        bestTimeTip: parsed.bestTimeTip,
+        variants: parsed.variants || [],
+        hashtags: { highReach, niche, localOrTopic, all },
+        platformReady: parsed.platformReady,
+      };
+    } catch (err) {
+      lastErr = err;
+      await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt)));
+    }
+  }
+
+  // Graceful local fallback if API key/network unavailable
+  const topic = (originalCaption || sourceUrl || 'creator workflow').slice(0, 90);
+  const creditLine = creditSource && sourceAuthor ? `\n\nCredit: ${sourceAuthor}` : '';
+  return {
+    modelUsed: 'studio-fallback (offline)',
+    visualSummary: `Repurposed ${sourcePlatform} post focused on "${topic}". (${lastErr?.message || 'offline'})`,
+    bestTimeTip: '2:00 PM or 8:00 PM IST for peak Instagram & Facebook reach',
+    variants: [
+      {
+        style: 'Short & Punchy',
+        hook: 'Stop doing this manually every single day.',
+        caption: `Stop doing this manually every single day.\n\nHere is the faster way to handle ${topic} across all your channels at once.${creditLine}`,
+      },
+      {
+        style: 'Storytelling',
+        hook: 'Most creators burn hours repeating the same upload steps.',
+        caption: `Most creators burn hours repeating the same upload steps.\n\nWhen we looked closer at ${topic}, the real unlock was simplifying the workflow into one repeatable system.${creditLine}`,
+      },
+      {
+        style: 'Engagement Question',
+        hook: 'Quick question for fellow creators:',
+        caption: `Quick question for fellow creators:\n\nHow are you currently handling ${topic} across Instagram and Facebook? Drop your setup below!${creditLine}`,
+      },
+    ],
+    hashtags: {
+      highReach: ['#socialmedia', '#contentcreator', '#reelsindia', '#digitalmarketing', '#growth'],
+      niche: ['#crossposting', '#creatorworkflow', '#socialmediatips', '#contentstrategy', '#automation', '#branding'],
+      localOrTopic: ['#indiacreators', '#buildinpublic', '#creatorstudio', '#smartscheduling'],
+      all: [
+        '#socialmedia', '#contentcreator', '#reelsindia', '#digitalmarketing', '#growth',
+        '#crossposting', '#creatorworkflow', '#socialmediatips', '#contentstrategy', '#automation',
+        '#branding', '#indiacreators', '#buildinpublic', '#creatorstudio', '#smartscheduling',
+      ],
+    },
+    platformReady: {
+      xPost: `Faster workflow for ${topic.slice(0, 140)} — publish once across every channel. #buildinpublic #creators`,
+      youtubeTitle: `${topic.slice(0, 65)} (Full Workflow Breakdown)`,
+      instagramAltText: `Visual graphic highlighting ${topic.slice(0, 80)} for social media creators.`,
+    },
+  };
+}
+
+// ============================================================================
+// MAIN APPLICATION
+// ============================================================================
+
+export default function App() {
+  // Auth State
+  const [fbUser, setFbUser] = useState(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [displayUser, setDisplayUser] = useState({
+    email: 'owner@mainbrand.in',
+    name: 'Studio Owner',
+    mode: 'demo',
+  });
+
+  // Workspaces State (persisted to Firestore when available)
+  const [workspaces, setWorkspaces] = useState(INITIAL_WORKSPACES);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState(INITIAL_WORKSPACES[0].id);
+  const [simulatedRole, setSimulatedRole] = useState('owner'); // 'owner' | 'editor' | 'viewer'
+
+  // Navigation & Global UI State
+  const [tab, setTab] = useState('accounts');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
+  const [creatingWs, setCreatingWs] = useState(false);
+  const [newWsName, setNewWsName] = useState('');
+  const [banner, setBanner] = useState(null);
+  const [draftHandoff, setDraftHandoff] = useState(null);
+
+  const activeWorkspace = useMemo(
+    () => workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0],
+    [workspaces, activeWorkspaceId]
+  );
+
+  const isReadOnly = simulatedRole === 'viewer';
+
+  const showBanner = useCallback((type, text) => {
+    setBanner({ type, text });
+  }, []);
+
+  // 1. Firebase Auth Initialization (Mandatory Rule 3: Auth FIRST)
+  useEffect(() => {
+    if (!firebaseAuth) return;
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(firebaseAuth, __initial_auth_token);
+        } else {
+          await signInAnonymously(firebaseAuth);
+        }
+      } catch (err) {
+        console.warn('Auth init fallback:', err.message);
+      }
+    };
+    initAuth();
+    const unsub = onAuthStateChanged(firebaseAuth, (u) => {
+      setFbUser(u);
+      if (u && !u.isAnonymous && u.email) {
+        setDisplayUser({ email: u.email, name: u.displayName || u.email.split('@')[0], mode: 'firebase' });
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // 2. Firestore Sync (Mandatory Rule 1 & 2: Strict path, simple collection query, guarded by user)
+  useEffect(() => {
+    if (!firebaseDb || !fbUser) return;
+    const colRef = collection(firebaseDb, 'artifacts', appId, 'users', fbUser.uid, 'workspaces');
+    const unsub = onSnapshot(
+      colRef,
+      (snap) => {
+        if (!snap.empty) {
+          const loaded = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          setWorkspaces(loaded);
+        }
+      },
+      (err) => {
+        console.warn('Firestore snapshot listener error:', err.message);
+      }
+    );
+    return () => unsub();
+  }, [fbUser]);
+
+  // Persist a single workspace update to state + Firestore
+  const updateActiveWorkspace = useCallback(
+    (updater) => {
+      setWorkspaces((prev) =>
+        prev.map((ws) => {
+          if (ws.id !== activeWorkspaceId) return ws;
+          const next = typeof updater === 'function' ? updater(ws) : { ...ws, ...updater };
+          if (firebaseDb && fbUser) {
+            const docRef = doc(firebaseDb, 'artifacts', appId, 'users', fbUser.uid, 'workspaces', ws.id);
+            // Strip transient blob: URLs before writing to Firestore
+            const cleanPosts = (next.posts || []).map((p) => ({
+              ...p,
+              media: (p.media || []).map((m) => ({
+                ...m,
+                publicUrl: m.publicUrl?.startsWith('blob:') ? '' : m.publicUrl,
+              })),
+            }));
+            setDoc(docRef, { ...next, posts: cleanPosts }, { merge: true }).catch(() => {});
+          }
+          return next;
+        })
+      );
+    },
+    [activeWorkspaceId, fbUser]
+  );
+
+  // Create a new isolated workspace
+  const handleCreateWorkspace = (e) => {
+    e.preventDefault();
+    if (!newWsName.trim()) return;
+    const id = `ws_${Date.now()}`;
+    const created = {
+      id,
+      name: newWsName.trim(),
+      timezone: 'Asia/Kolkata',
+      defaultLanguage: 'English',
+      defaultTone: 'Viral & Engaging',
+      backendApiUrl: '',
+      scheduleConfig: { timezone: 'Asia/Kolkata', daysOfWeek: [1, 2, 3, 4, 5, 6, 7], times: ['09:00', '14:00', '20:00'] },
+      accounts: [],
+      presets: [],
+      sources: [],
+      posts: [],
+      members: [{ uid: fbUser?.uid || 'user_owner', displayName: displayUser.name, email: displayUser.email, role: 'owner' }],
+      pendingInvites: [],
+      dailyTrend: generate14DaySeries(1200, 800),
+    };
+    setWorkspaces((prev) => [...prev, created]);
+    setActiveWorkspaceId(id);
+    setDraftHandoff(null);
+    setNewWsName('');
+    setCreatingWs(false);
+    setWsDropdownOpen(false);
+    if (firebaseDb && fbUser) {
+      setDoc(doc(firebaseDb, 'artifacts', appId, 'users', fbUser.uid, 'workspaces', id), created).catch(() => {});
+    }
+    showBanner('success', `Created isolated workspace "${created.name}".`);
+  };
+
+  // Clear cross-workspace draft handoff on workspace switch
+  useEffect(() => {
+    setDraftHandoff(null);
+  }, [activeWorkspaceId]);
+
+  const navItems = [
+    { id: 'accounts', label: 'Connected Accounts', icon: Link2 },
+    { id: 'compose', label: '1-Click Publisher', icon: Send },
+    { id: 'repurpose', label: 'URL & Source AI', icon: Sparkles },
+    { id: 'queue', label: 'Smart Scheduler', icon: CalendarClock },
+    { id: 'analytics', label: 'Analytics & Insights', icon: BarChart3 },
+    { id: 'settings', label: 'Presets & Backup', icon: Settings },
+  ];
+
+  const handleSendToPublisher = (preparedDraft) => {
+    setDraftHandoff(preparedDraft);
+    setTab('compose');
+    showBanner('success', 'Prepared post loaded into 1-Click Publisher.');
+  };
+
+  return (
+    <div className="min-h-screen bg-neutral-50 text-neutral-900 flex flex-col lg:flex-row font-sans antialiased">
+      {/* Mobile Top Bar */}
+      <header className="lg:hidden sticky top-0 z-30 h-14 bg-white border-b border-neutral-200 px-4 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={() => setMobileNavOpen(true)}
+            className="p-2 -ml-2 rounded-lg text-neutral-600 hover:bg-neutral-100"
+            aria-label="Open navigation"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <span className="font-bold text-sm tracking-tight">CrossPost Studio</span>
+        </div>
+        <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-neutral-100 text-neutral-700 capitalize">
+          {simulatedRole}
+        </span>
+      </header>
+
+      {/* Mobile Sidebar Overlay */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
+      {/* Left Sidebar */}
+      <aside
+        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 bg-white border-r border-neutral-200 p-4 flex flex-col justify-between transition-transform duration-200 lg:translate-x-0 shrink-0 ${
+          mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="space-y-5 overflow-y-auto">
+          {/* Brand + Role */}
+          <div className="flex items-center justify-between px-1">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-neutral-900 text-white flex items-center justify-center shadow-xs">
+                <Layers className="w-4 h-4" />
+              </div>
+              <div>
+                <h1 className="text-sm font-bold tracking-tight leading-none">CrossPost Studio</h1>
+                <p className="text-[11px] text-neutral-500 mt-1 flex items-center gap-1 capitalize">
+                  {isReadOnly && <Lock className="w-2.5 h-2.5 text-amber-600" />}
+                  {simulatedRole} {isReadOnly ? '(Read-Only)' : 'Access'}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setMobileNavOpen(false)}
+              className="lg:hidden p-1.5 rounded-lg text-neutral-500 hover:bg-neutral-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Workspace Switcher Dropdown */}
+          <div className="relative">
+            <button
+              onClick={() => setWsDropdownOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-neutral-200 bg-neutral-50/70 hover:bg-neutral-100 text-left transition"
+            >
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-wider text-neutral-400 font-semibold">
+                  Workspace
+                </p>
+                <p className="text-xs font-semibold text-neutral-900 truncate">
+                  {activeWorkspace?.name}
+                </p>
+              </div>
+              <ChevronDown className="w-4 h-4 text-neutral-500 shrink-0" />
+            </button>
+
+            {wsDropdownOpen && (
+              <div className="absolute left-0 right-0 mt-1.5 bg-white border border-neutral-200 rounded-xl shadow-lg p-2 z-30">
+                <div className="max-h-44 overflow-y-auto space-y-1">
+                  {workspaces.map((ws) => (
+                    <button
+                      key={ws.id}
+                      onClick={() => {
+                        setActiveWorkspaceId(ws.id);
+                        setWsDropdownOpen(false);
+                        showBanner('success', `Switched to "${ws.name}" (isolated state reset).`);
+                      }}
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs hover:bg-neutral-100 text-left"
+                    >
+                      <span className="truncate font-medium text-neutral-800">{ws.name}</span>
+                      {ws.id === activeWorkspace?.id && <Check className="w-3.5 h-3.5 text-neutral-900" />}
+                    </button>
+                  ))}
+                </div>
+                <div className="border-t border-neutral-100 mt-2 pt-2">
+                  {creatingWs ? (
+                    <form onSubmit={handleCreateWorkspace} className="space-y-1.5">
+                      <input
+                        autoFocus
+                        value={newWsName}
+                        onChange={(e) => setNewWsName(e.target.value)}
+                        placeholder="e.g. Client Brand B"
+                        className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 rounded-lg"
+                      />
+                      <div className="flex gap-1.5">
+                        <button type="submit" className="flex-1 py-1 rounded-lg bg-neutral-900 text-white text-xs font-medium">
+                          Create
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCreatingWs(false)}
+                          className="px-2 py-1 rounded-lg border border-neutral-200 text-xs"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button
+                      onClick={() => setCreatingWs(true)}
+                      className="w-full flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> New Isolated Workspace
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 6 Navigation Tabs */}
+          <nav className="space-y-1">
+            {navItems.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => {
+                  setTab(id);
+                  setMobileNavOpen(false);
+                }}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
+                  tab === id
+                    ? 'bg-neutral-900 text-white shadow-xs'
+                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                {label}
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        {/* Bottom User Profile & Auth Switcher */}
+        <div className="pt-3 border-t border-neutral-100 flex items-center justify-between gap-2">
+          <button
+            onClick={() => setAuthModalOpen(true)}
+            className="flex items-center gap-2 min-w-0 text-left hover:bg-neutral-100 p-1.5 rounded-lg flex-1 transition"
+          >
+            <div className="w-7 h-7 rounded-full bg-neutral-900 text-white text-xs font-semibold flex items-center justify-center shrink-0">
+              {(displayUser.name || 'U')[0].toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-neutral-800 truncate">{displayUser.name}</p>
+              <p className="text-[10px] text-neutral-400 truncate">{displayUser.email}</p>
+            </div>
+          </button>
+          <button
+            onClick={() => setAuthModalOpen(true)}
+            title="Switch User / Sign In"
+            className="p-2 rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Canvas */}
+      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto min-w-0">
+        {banner && (
+          <div
+            className={`mb-5 flex items-center justify-between gap-2 px-4 py-3 rounded-xl text-xs sm:text-sm border ${
+              banner.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {banner.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              )}
+              <span>{banner.text}</span>
+            </div>
+            <button onClick={() => setBanner(null)} className="text-xs opacity-60 hover:opacity-100 shrink-0">
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Keyed by activeWorkspace.id to prevent cross-workspace transient state leaks */}
+        {tab === 'accounts' && (
+          <ConnectedAccountsModule
+            key={activeWorkspace.id}
+            workspace={activeWorkspace}
+            isReadOnly={isReadOnly}
+            onUpdateWorkspace={updateActiveWorkspace}
+            onBanner={showBanner}
+          />
+        )}
+
+        {tab === 'compose' && (
+          <PublisherModule
+            key={activeWorkspace.id}
+            workspace={activeWorkspace}
+            isReadOnly={isReadOnly}
+            onUpdateWorkspace={updateActiveWorkspace}
+            onBanner={showBanner}
+            initialDraft={draftHandoff}
+            onDraftConsumed={() => setDraftHandoff(null)}
+          />
+        )}
+
+        {tab === 'repurpose' && (
+          <RepurposeAiModule
+            key={activeWorkspace.id}
+            workspace={activeWorkspace}
+            isReadOnly={isReadOnly}
+            onUpdateWorkspace={updateActiveWorkspace}
+            onSendToPublisher={handleSendToPublisher}
+            onBanner={showBanner}
+          />
+        )}
+
+        {tab === 'queue' && (
+          <SchedulerModule
+            key={activeWorkspace.id}
+            workspace={activeWorkspace}
+            isReadOnly={isReadOnly}
+            onUpdateWorkspace={updateActiveWorkspace}
+            onLoadDraft={handleSendToPublisher}
+            onBanner={showBanner}
+          />
+        )}
+
+        {tab === 'analytics' && (
+          <AnalyticsModule
+            key={activeWorkspace.id}
+            workspace={activeWorkspace}
+            isReadOnly={isReadOnly}
+            onUpdateWorkspace={updateActiveWorkspace}
+            onBanner={showBanner}
+          />
+        )}
+
+        {tab === 'settings' && (
+          <PresetsAndBackupModule
+            key={activeWorkspace.id}
+            workspace={activeWorkspace}
+            role={simulatedRole}
+            onChangeRole={setSimulatedRole}
+            onUpdateWorkspace={updateActiveWorkspace}
+            onBanner={showBanner}
+          />
+        )}
+      </main>
+
+      {/* Auth / Switch User Modal */}
+      {authModalOpen && (
+        <AuthModal
+          displayUser={displayUser}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthSuccess={(u) => {
+            setDisplayUser(u);
+            setAuthModalOpen(false);
+            showBanner('success', `Signed in as ${u.email}.`);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// MODULE 1: CONNECTED ACCOUNTS
+// ============================================================================
+
+function ConnectedAccountsModule({ workspace, isReadOnly, onUpdateWorkspace, onBanner }) {
+  const [connectModal, setConnectModal] = useState(null); // null | 'instagram' | 'facebook' | 'x' | 'youtube'
+  const [displayName, setDisplayName] = useState('');
+  const [handleOrUrl, setHandleOrUrl] = useState('');
+  const [followers, setFollowers] = useState('12500');
+  const [showBridge, setShowBridge] = useState(false);
+
+  const openModal = (platform) => {
+    if (isReadOnly) {
+      onBanner('error', 'Viewers have read-only access. Switch role to Owner or Editor in Presets & Backup.');
+      return;
+    }
+    if (workspace.backendApiUrl) {
+      const provider = platform === 'instagram' || platform === 'facebook' ? 'meta' : platform;
+      onBanner('success', `Cloud Run bridge configured: launch OAuth at ${workspace.backendApiUrl}/api/auth/${provider}/connect-url`);
+    }
+    setConnectModal(platform);
+    setDisplayName('');
+    setHandleOrUrl('');
+    setFollowers('12500');
+  };
+
+  const handleConnectSubmit = (e) => {
+    e.preventDefault();
+    if (!displayName.trim() || !handleOrUrl.trim()) return;
+    const meta = PLATFORM_META[connectModal];
+    const newAcc = {
+      id: `${meta.short.toLowerCase()}_${Date.now()}`,
+      platform: connectModal,
+      displayName: displayName.trim(),
+      username: handleOrUrl.trim(),
+      followersCount: Number(followers) || 0,
+      status: 'connected',
+      tokenHealth: meta.tokenHealth,
+    };
+    onUpdateWorkspace((ws) => ({ ...ws, accounts: [...ws.accounts, newAcc] }));
+    setConnectModal(null);
+    onBanner('success', `Connected ${newAcc.displayName} (${meta.label}) to ${workspace.name}.`);
+  };
+
+  const handleDisconnect = (id) => {
+    if (isReadOnly) return;
+    onUpdateWorkspace((ws) => ({
+      ...ws,
+      accounts: ws.accounts.filter((a) => a.id !== id),
+    }));
+    onBanner('success', 'Account disconnected from workspace.');
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">Connected Accounts</h2>
+          <p className="text-xs sm:text-sm text-neutral-500">
+            Workspace: <span className="font-medium text-neutral-800">{workspace.name}</span> • {workspace.accounts.length} active profiles
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            disabled={isReadOnly}
+            onClick={() => openModal('instagram')}
+            className="px-3.5 py-2 rounded-xl bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-40"
+          >
+            + Connect Facebook & Instagram
+          </button>
+          <button
+            disabled={isReadOnly}
+            onClick={() => openModal('x')}
+            className="px-3.5 py-2 rounded-xl border border-neutral-300 bg-white text-neutral-900 text-xs font-medium hover:bg-neutral-50 disabled:opacity-40"
+          >
+            + Connect X (Twitter)
+          </button>
+          <button
+            disabled={isReadOnly}
+            onClick={() => openModal('youtube')}
+            className="px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-medium hover:bg-red-100 disabled:opacity-40"
+          >
+            + Connect YouTube
+          </button>
+        </div>
+      </div>
+
+      {/* Collapsible API & Cloud Run Bridge Checklist */}
+      <div className="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+        <button
+          onClick={() => setShowBridge((v) => !v)}
+          className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-neutral-50 transition"
+        >
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+            <span className="text-xs font-semibold text-neutral-900">
+              API & Cloud Run Bridge Checklist (Meta Graph API v27.0 • X OAuth 2.0 PKCE • YouTube v3)
+            </span>
+          </div>
+          {showBridge ? <ChevronUp className="w-4 h-4 text-neutral-500" /> : <ChevronDown className="w-4 h-4 text-neutral-500" />}
+        </button>
+
+        {showBridge && (
+          <div className="px-5 pb-4 pt-1 border-t border-neutral-100 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1">
+              <p className="font-semibold text-neutral-900">Meta Graph API v27.0</p>
+              <p className="text-neutral-600">
+                Scopes: <code className="bg-white px-1 rounded">pages_manage_posts</code>, <code className="bg-white px-1 rounded">instagram_content_publish</code>, <code className="bg-white px-1 rounded">instagram_manage_insights</code>, <code className="bg-white px-1 rounded">read_insights</code>.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1">
+              <p className="font-semibold text-neutral-900">X API v2 (OAuth 2.0 PKCE)</p>
+              <p className="text-neutral-600">
+                Scopes: <code className="bg-white px-1 rounded">tweet.write</code>, <code className="bg-white px-1 rounded">media.write</code>, <code className="bg-white px-1 rounded">offline.access</code> with coalesced refresh rotation.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1">
+              <p className="font-semibold text-neutral-900">YouTube Data API v3</p>
+              <p className="text-neutral-600">
+                Resumable video/Shorts upload via <code className="bg-white px-1 rounded">youtube.upload</code>. Backend URL: <strong>{workspace.backendApiUrl || 'Studio Simulation Mode'}</strong>.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Account Cards Grid */}
+      {workspace.accounts.length === 0 ? (
+        <div className="bg-white border border-dashed border-neutral-300 rounded-2xl p-10 text-center">
+          <p className="text-sm font-medium text-neutral-800">No social accounts connected in this workspace</p>
+          <p className="text-xs text-neutral-500 mt-1">
+            Use the buttons above to connect Facebook Pages, Instagram Professional accounts, X, or YouTube.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {workspace.accounts.map((acc) => {
+            const meta = PLATFORM_META[acc.platform] || PLATFORM_META.instagram;
+            return (
+              <div
+                key={acc.id}
+                className="bg-white border border-neutral-200 rounded-2xl p-4 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-full bg-gradient-to-tr ${meta.avatarBg} text-white text-xs font-bold flex items-center justify-center shrink-0`}
+                  >
+                    {meta.short}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-semibold truncate">{acc.displayName}</p>
+                      <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border shrink-0 ${meta.badge}`}>
+                        {meta.label}
+                      </span>
+                    </div>
+                    <p className="text-xs text-neutral-500 truncate mt-0.5">
+                      {acc.username} • {formatNum(acc.followersCount)} followers
+                    </p>
+                    <p className="text-[11px] text-emerald-600 mt-1">{acc.tokenHealth || meta.tokenHealth}</p>
+                  </div>
+                </div>
+                <button
+                  disabled={isReadOnly}
+                  onClick={() => handleDisconnect(acc.id)}
+                  title={isReadOnly ? 'Viewers cannot disconnect accounts' : 'Disconnect'}
+                  className="p-2 rounded-lg text-neutral-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-30 shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Connect Account Modal */}
+      {connectModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConnectSubmit}
+            className="bg-white rounded-2xl border border-neutral-200 max-w-md w-full p-5 shadow-xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Connect Social Account</h3>
+              <button type="button" onClick={() => setConnectModal(null)} className="p-1 rounded-lg hover:bg-neutral-100">
+                <X className="w-4 h-4 text-neutral-500" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 mb-1">Platform</label>
+                <select
+                  value={connectModal}
+                  onChange={(e) => setConnectModal(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs"
+                >
+                  <option value="instagram">Instagram Professional (Business / Creator)</option>
+                  <option value="facebook">Facebook Page</option>
+                  <option value="x">X (Twitter)</option>
+                  <option value="youtube">YouTube Channel</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 mb-1">Display Name</label>
+                <input
+                  required
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="e.g. Study Hub Media"
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 mb-1">Account URL or @handle</label>
+                <input
+                  required
+                  value={handleOrUrl}
+                  onChange={(e) => setHandleOrUrl(e.target.value)}
+                  placeholder="e.g. @studyhubmedia or https://instagram.com/..."
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 mb-1">Followers Count</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={followers}
+                  onChange={(e) => setFollowers(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConnectModal(null)}
+                className="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+              >
+                Connect Account
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// MODULE 2: 1-CLICK MULTI-ACCOUNT PUBLISHER
+// ============================================================================
+
+function PublisherModule({
+  workspace,
+  isReadOnly,
+  onUpdateWorkspace,
+  onBanner,
+  initialDraft,
+  onDraftConsumed,
+}) {
+  const accounts = workspace.accounts || [];
+  const presets = workspace.presets || [];
+
+  const [selectedIds, setSelectedIds] = useState([]);
+  const initializedRef = useRef(false);
+  const publishLockRef = useRef(false);
+
+  const [caption, setCaption] = useState('');
+  const [hashtagsText, setHashtagsText] = useState('');
+  const [media, setMedia] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [showOverrides, setShowOverrides] = useState(false);
+  const [scheduleDateTime, setScheduleDateTime] = useState('');
+
+  // Platform overrides
+  const [ytTitle, setYtTitle] = useState('');
+  const [ytPrivacy, setYtPrivacy] = useState('public');
+  const [xCaption, setXCaption] = useState('');
+  const [fbLink, setFbLink] = useState('');
+  const [igAltText, setIgAltText] = useState('');
+
+  // Preview & Payload Modal
+  const [previewPlatform, setPreviewPlatform] = useState('instagram');
+  const [igMode, setIgMode] = useState('feed');
+  const [showPayloadModal, setShowPayloadModal] = useState(false);
+  const [lastResult, setLastResult] = useState(null);
+
+  // Initialize selectedIds once, then only prune disconnected IDs (never wipe user's choice)
+  useEffect(() => {
+    const valid = new Set(accounts.map((a) => a.id));
+    if (!initializedRef.current && accounts.length > 0) {
+      initializedRef.current = true;
+      setSelectedIds(accounts.map((a) => a.id));
+    } else {
+      setSelectedIds((prev) => prev.filter((id) => valid.has(id)));
+    }
+  }, [accounts]);
+
+  // Hydrate handoff from AI Repurpose or Drafts
+  useEffect(() => {
+    if (!initialDraft) return;
+    setCaption(initialDraft.caption || '');
+    setHashtagsText((initialDraft.hashtags || []).join(' '));
+    if (initialDraft.media) setMedia(initialDraft.media);
+    setXCaption(initialDraft.platformOverrides?.x?.caption || '');
+    setYtTitle(initialDraft.platformOverrides?.youtube?.title || '');
+    setIgAltText(initialDraft.platformOverrides?.instagram?.altText || '');
+    onDraftConsumed?.();
+  }, [initialDraft, onDraftConsumed]);
+
+  const handleFileUpload = async (fileList) => {
+    if (!fileList?.length) return;
+    setUploading(true);
+    try {
+      const processed = [];
+      for (const f of Array.from(fileList)) {
+        processed.push(await runClientMediaPreFlight(f));
+      }
+      setMedia((prev) => [...prev, ...processed]);
+      onBanner('success', `Processed ${processed.length} media file(s) via Pre-Flight Pipeline.`);
+    } catch (err) {
+      onBanner('error', err.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const applyPreset = (preset) => {
+    const validIds = preset.accountIds.filter((id) => accounts.some((a) => a.id === id));
+    setSelectedIds(validIds);
+    if (preset.defaultHashtags?.length) {
+      const merged = Array.from(
+        new Set([...hashtagsText.trim().split(/[\s,]+/).filter(Boolean), ...preset.defaultHashtags])
+      ).join(' ');
+      setHashtagsText(merged);
+    }
+    onBanner('success', `Applied preset "${preset.name}".`);
+  };
+
+  const parsedHashtags = useMemo(
+    () =>
+      hashtagsText
+        .split(/[\s,]+/)
+        .map((h) => h.trim())
+        .filter(Boolean)
+        .map((h) => (h.startsWith('#') ? h : `#${h}`)),
+    [hashtagsText]
+  );
+
+  const fullCaption = useMemo(
+    () => [caption.trim(), parsedHashtags.join(' ')].filter(Boolean).join('\n\n'),
+    [caption, parsedHashtags]
+  );
+
+  // Simulate realistic per-account Graph API v27.0 / X v2 / YouTube v3 fan-out
+  const simulateAccountFanOut = (targetIds, existingResults = {}) => {
+    const results = { ...existingResults };
+    const hasVideo = media.some((m) => m.type === 'video');
+
+    for (const accId of targetIds) {
+      const acc = accounts.find((a) => a.id === accId);
+      if (!acc) continue;
+
+      if (acc.platform === 'youtube' && !hasVideo) {
+        results[accId] = {
+          accountId: accId,
+          platform: 'youtube',
+          displayName: acc.displayName,
+          status: 'failed',
+          error: 'YouTube Data API v3 requires a video file (MP4/MOV) to publish.',
+        };
+      } else {
+        const remoteId = `${acc.platform}_${Date.now().toString().slice(-6)}`;
+        results[accId] = {
+          accountId: accId,
+          platform: acc.platform,
+          displayName: acc.displayName,
+          status: 'published',
+          remotePostId: remoteId,
+          permalink:
+            acc.platform === 'instagram'
+              ? `https://instagram.com/p/${remoteId}`
+              : acc.platform === 'facebook'
+                ? `https://facebook.com/${remoteId}`
+                : acc.platform === 'x'
+                  ? `https://x.com/i/web/status/${remoteId}`
+                  : `https://youtu.be/${remoteId}`,
+          publishedAt: new Date().toISOString(),
+          insights: {
+            reach: Math.floor(Math.random() * 1800) + 400,
+            views: Math.floor(Math.random() * 2600) + 600,
+            likes: Math.floor(Math.random() * 140) + 25,
+            comments: Math.floor(Math.random() * 18) + 3,
+            shares: Math.floor(Math.random() * 22) + 2,
+            saves: acc.platform === 'instagram' ? Math.floor(Math.random() * 45) + 5 : 0,
+            engagementRate: Number((Math.random() * 6 + 4).toFixed(2)),
+            syncedAt: new Date().toISOString(),
+          },
+        };
+      }
+    }
+
+    const statuses = Object.values(results).map((r) => r.status);
+    const okCount = statuses.filter((s) => s === 'published').length;
+    const failCount = statuses.filter((s) => s === 'failed').length;
+    const status = okCount === 0 && failCount > 0 ? 'failed' : okCount > 0 && failCount > 0 ? 'partial_failed' : 'published';
+    return { status, results };
+  };
+
+  const handlePublishOrDraft = async (mode) => {
+    if (isReadOnly || publishLockRef.current) return;
+    if (mode === 'publish_now' && selectedIds.length === 0) {
+      onBanner('error', 'Select at least one target account.');
+      return;
+    }
+
+    publishLockRef.current = true;
+    setPublishing(true);
+    try {
+      await new Promise((r) => setTimeout(r, 450));
+      const postId = `post_${Date.now()}`;
+      const basePost = {
+        id: postId,
+        caption,
+        hashtags: parsedHashtags,
+        media,
+        targetAccountIds: selectedIds,
+        platformOverrides: {
+          youtube: { title: ytTitle, privacyStatus: ytPrivacy },
+          x: { caption: xCaption },
+          facebook: { link: fbLink },
+          instagram: { altText: igAltText },
+        },
+        createdAt: new Date().toISOString(),
+      };
+
+      if (mode === 'draft') {
+        onUpdateWorkspace((ws) => ({
+          ...ws,
+          posts: [{ ...basePost, status: 'draft', scheduledForIso: null, results: {} }, ...ws.posts],
+        }));
+        onBanner('success', 'Saved to workspace drafts.');
+      } else {
+        const outcome = simulateAccountFanOut(selectedIds);
+        const savedPost = { ...basePost, status: outcome.status, results: outcome.results };
+        onUpdateWorkspace((ws) => ({ ...ws, posts: [savedPost, ...ws.posts] }));
+        setLastResult(savedPost);
+        onBanner(
+          outcome.status === 'published' ? 'success' : 'error',
+          outcome.status === 'published'
+            ? `Published cleanly across all ${selectedIds.length} account(s)!`
+            : 'Finished with partial errors — use "Retry Failed Accounts" below.'
+        );
+      }
+    } finally {
+      setPublishing(false);
+      publishLockRef.current = false;
+    }
+  };
+
+  const handleSchedule = (autoQueue) => {
+    if (isReadOnly) return;
+    if (selectedIds.length === 0) {
+      onBanner('error', 'Select at least one account to schedule.');
+      return;
+    }
+    let scheduledIso;
+    let displayStr;
+    if (autoQueue) {
+      const slot = computeNextAvailableSlot(workspace.scheduleConfig, workspace.posts);
+      if (!slot) {
+        onBanner('error', 'No open slots available in the next 30 days.');
+        return;
+      }
+      scheduledIso = slot.iso;
+      displayStr = slot.localDisplay;
+    } else {
+      if (!scheduleDateTime) {
+        onBanner('error', 'Pick a future date & time first.');
+        return;
+      }
+      const d = new Date(scheduleDateTime);
+      if (d.getTime() < Date.now() + 60000) {
+        onBanner('error', 'Schedule time must be at least 1 minute in the future.');
+        return;
+      }
+      scheduledIso = d.toISOString();
+      displayStr = d.toLocaleString('en-IN');
+    }
+
+    const scheduledPost = {
+      id: `post_${Date.now()}`,
+      caption,
+      hashtags: parsedHashtags,
+      media,
+      targetAccountIds: selectedIds,
+      platformOverrides: {
+        youtube: { title: ytTitle, privacyStatus: ytPrivacy },
+        x: { caption: xCaption },
+        facebook: { link: fbLink },
+        instagram: { altText: igAltText },
+      },
+      status: 'scheduled',
+      scheduledForIso: scheduledIso,
+      results: {},
+      createdAt: new Date().toISOString(),
+    };
+
+    onUpdateWorkspace((ws) => ({ ...ws, posts: [scheduledPost, ...ws.posts] }));
+    setScheduleDateTime('');
+    onBanner('success', `Scheduled for ${displayStr}.`);
+  };
+
+  const handleRetryFailed = (post) => {
+    if (isReadOnly) return;
+    const failedIds = Object.entries(post.results || {})
+      .filter(([, r]) => r.status === 'failed')
+      .map(([id]) => id);
+    if (!failedIds.length) return;
+
+    const outcome = simulateAccountFanOut(failedIds, post.results);
+    const updated = { ...post, status: outcome.status, results: outcome.results };
+    onUpdateWorkspace((ws) => ({
+      ...ws,
+      posts: ws.posts.map((p) => (p.id === post.id ? updated : p)),
+    }));
+    setLastResult(updated);
+    onBanner(
+      outcome.status === 'published' ? 'success' : 'error',
+      outcome.status === 'published'
+        ? 'All previously failed accounts succeeded on retry!'
+        : 'Retry completed — attach a video file if retrying YouTube.'
+    );
+  };
+
+  const apiPayload = useMemo(
+    () => ({
+      graphVersion: 'v27.0',
+      workspaceId: workspace.id,
+      targetAccountIds: selectedIds,
+      caption: fullCaption,
+      media: media.map((m) => ({ type: m.type, mimeType: m.mimeType, convertedToJpeg: m.convertedToJpeg })),
+      platformPayloads: {
+        instagram: { endpoint: 'POST /v27.0/{ig-user-id}/media', caption: fullCaption.slice(0, 2200), alt_text: igAltText },
+        facebook: { endpoint: 'POST /v27.0/{page-id}/feed', message: fullCaption, link: fbLink || undefined },
+        x: { endpoint: 'POST https://api.x.com/2/tweets', text: (xCaption || fullCaption).slice(0, 280) },
+        youtube: { endpoint: 'POST /upload/youtube/v3/videos', title: ytTitle || caption.slice(0, 80), privacyStatus: ytPrivacy },
+      },
+    }),
+    [workspace.id, selectedIds, fullCaption, media, igAltText, fbLink, xCaption, ytTitle, caption, ytPrivacy]
+  );
+
+  const previewAcc =
+    accounts.find((a) => selectedIds.includes(a.id) && a.platform === previewPlatform) ||
+    accounts.find((a) => a.platform === previewPlatform) || {
+      displayName: workspace.name,
+      username: '@yourbrand',
+    };
+
+  const xLength = (xCaption || fullCaption).length;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">1-Click Multi-Account Publisher</h2>
+          <p className="text-xs sm:text-sm text-neutral-500">
+            Auto-JPEG pre-flight conversion, live previews, and parallel Graph API v27.0 fan-out.
+          </p>
+        </div>
+        <button
+          onClick={() => setShowPayloadModal(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-300 bg-white text-xs font-medium hover:bg-neutral-50 self-start"
+        >
+          <Code2 className="w-3.5 h-3.5" /> View API Payload
+        </button>
+      </div>
+
+      {/* Target Accounts Selector */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+            Target Accounts ({selectedIds.length} / {accounts.length})
+          </span>
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setSelectedIds(accounts.map((a) => a.id))}
+              className="px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-neutral-200 font-medium"
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedIds(accounts.filter((a) => a.platform === 'instagram' || a.platform === 'facebook').map((a) => a.id))
+              }
+              className="px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-neutral-200 font-medium"
+            >
+              IG + FB Only
+            </button>
+            {presets.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => applyPreset(p)}
+                className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 font-medium"
+              >
+                ★ {p.name}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="px-2.5 py-1 rounded-lg border border-neutral-200 hover:bg-neutral-50"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {accounts.map((acc) => {
+            const active = selectedIds.includes(acc.id);
+            return (
+              <button
+                key={acc.id}
+                type="button"
+                onClick={() =>
+                  setSelectedIds((prev) =>
+                    prev.includes(acc.id) ? prev.filter((x) => x !== acc.id) : [...prev, acc.id]
+                  )
+                }
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                  active
+                    ? 'bg-neutral-900 text-white border-neutral-900'
+                    : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
+                }`}
+              >
+                <span className="uppercase text-[10px] opacity-75">{PLATFORM_META[acc.platform]?.short}</span>
+                <span>{acc.displayName}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Composer + Live Preview Split Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* Left Composer (7 cols) */}
+        <div className="xl:col-span-7 bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">Master Caption</label>
+            <textarea
+              rows={4}
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder="Write your cross-post caption here..."
+              className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">Hashtags</label>
+            <input
+              value={hashtagsText}
+              onChange={(e) => setHashtagsText(e.target.value)}
+              placeholder="#creatorworkflow #reelsindia #socialmedia"
+              className="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:ring-2 focus:ring-neutral-900"
+            />
+          </div>
+
+          {/* Drag & Drop Media Uploader */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-neutral-700">
+                Media Pre-Flight (PNG/WebP → Auto-JPEG • MP4/MOV)
+              </label>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-xs font-medium cursor-pointer">
+                {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                {uploading ? 'Converting...' : 'Upload Media'}
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*,video/mp4,video/quicktime"
+                  onChange={(e) => {
+                    handleFileUpload(e.target.files);
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {media.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {media.map((item) => (
+                  <div
+                    key={item.id}
+                    className="relative rounded-xl overflow-hidden border border-neutral-200 bg-neutral-100 aspect-square"
+                  >
+                    {item.type === 'video' ? (
+                      <video src={item.publicUrl} className="w-full h-full object-cover" muted />
+                    ) : (
+                      <img src={item.publicUrl} alt="" className="w-full h-full object-cover" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMedia((prev) => prev.filter((m) => m.id !== item.id))}
+                      className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/70 text-white"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                    <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-medium text-white">
+                      {item.type === 'video' ? 'VIDEO' : item.convertedToJpeg ? 'AUTO-JPEG' : 'JPEG'}
+                    </span>
+                    {item.instagramAspectSafe === false && (
+                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-500 text-[10px] font-semibold text-white">
+                        IG Ratio Warn
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Platform Overrides */}
+          <div className="border-t border-neutral-100 pt-3">
+            <button
+              type="button"
+              onClick={() => setShowOverrides((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-900"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              {showOverrides ? 'Hide' : 'Show'} Platform Overrides (YouTube, X, FB Link, IG Alt Text)
+            </button>
+
+            {showOverrides && (
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-neutral-50 border border-neutral-200">
+                <div>
+                  <label className="block text-[11px] font-medium text-neutral-600 mb-1">YouTube Title</label>
+                  <input
+                    value={ytTitle}
+                    onChange={(e) => setYtTitle(e.target.value)}
+                    placeholder="Video / Short title"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-neutral-600 mb-1">YouTube Privacy</label>
+                  <select
+                    value={ytPrivacy}
+                    onChange={(e) => setYtPrivacy(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs"
+                  >
+                    <option value="public">Public</option>
+                    <option value="unlisted">Unlisted</option>
+                    <option value="private">Private</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                    X Custom Text (<span className={xLength > 280 ? 'text-red-600 font-semibold' : ''}>{xLength}/280</span>)
+                  </label>
+                  <input
+                    value={xCaption}
+                    onChange={(e) => setXCaption(e.target.value)}
+                    placeholder="Shorter X copy"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-medium text-neutral-600 mb-1">FB Link</label>
+                    <input
+                      value={fbLink}
+                      onChange={(e) => setFbLink(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full px-2 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-neutral-600 mb-1">IG Alt Text</label>
+                    <input
+                      value={igAltText}
+                      onChange={(e) => setIgAltText(e.target.value)}
+                      placeholder="Accessibility"
+                      className="w-full px-2 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Action Bar (RBAC Enforced) */}
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-neutral-100">
+            <input
+              type="datetime-local"
+              value={scheduleDateTime}
+              onChange={(e) => setScheduleDateTime(e.target.value)}
+              disabled={isReadOnly}
+              className="px-2.5 py-2 rounded-xl border border-neutral-300 text-xs disabled:opacity-40"
+            />
+            <button
+              type="button"
+              disabled={isReadOnly || publishing || !scheduleDateTime}
+              onClick={() => handleSchedule(false)}
+              className="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-medium hover:bg-neutral-50 disabled:opacity-40"
+            >
+              Schedule Time
+            </button>
+            <button
+              type="button"
+              disabled={isReadOnly || publishing || selectedIds.length === 0}
+              onClick={() => handleSchedule(true)}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-40"
+            >
+              Auto-Queue Next Slot
+            </button>
+            <button
+              type="button"
+              disabled={isReadOnly || publishing}
+              onClick={() => handlePublishOrDraft('draft')}
+              className="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs font-medium hover:bg-neutral-50 disabled:opacity-40"
+            >
+              Save Draft
+            </button>
+            <button
+              type="button"
+              disabled={isReadOnly || publishing || selectedIds.length === 0}
+              title={isReadOnly ? 'Viewers cannot publish' : 'Publish to all selected accounts'}
+              onClick={() => handlePublishOrDraft('publish_now')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-40"
+            >
+              {publishing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              Publish Now ({selectedIds.length})
+            </button>
+          </div>
+        </div>
+
+        {/* Right Live Preview (5 cols) */}
+        <div className="xl:col-span-5 bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Live Platform Preview</h3>
+            {previewPlatform === 'instagram' && (
+              <div className="inline-flex bg-neutral-100 p-0.5 rounded-lg text-[11px] font-medium">
+                <button
+                  onClick={() => setIgMode('feed')}
+                  className={`px-2 py-0.5 rounded ${igMode === 'feed' ? 'bg-white shadow-xs text-neutral-900' : 'text-neutral-500'}`}
+                >
+                  Feed
+                </button>
+                <button
+                  onClick={() => setIgMode('reel')}
+                  className={`px-2 py-0.5 rounded ${igMode === 'reel' ? 'bg-white shadow-xs text-neutral-900' : 'text-neutral-500'}`}
+                >
+                  Reel
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex gap-1.5 overflow-x-auto pb-2 border-b border-neutral-100">
+            {Object.values(PLATFORM_META).map((p) => (
+              <button
+                key={p.id}
+                onClick={() => setPreviewPlatform(p.id)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap ${
+                  previewPlatform === p.id ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Preview Card */}
+          <div className="flex justify-center">
+            {previewPlatform === 'instagram' && (
+              <div className={`w-full ${igMode === 'reel' ? 'max-w-[230px]' : 'max-w-[330px]'} rounded-xl border border-neutral-200 overflow-hidden bg-white`}>
+                <div className="px-3 py-2 flex items-center justify-between">
+                  <span className="text-xs font-semibold">{previewAcc.username}</span>
+                  <MoreHorizontal className="w-4 h-4 text-neutral-400" />
+                </div>
+                <div className={`${igMode === 'reel' ? 'aspect-[9/16] bg-neutral-900' : 'aspect-square bg-neutral-100'} flex items-center justify-center overflow-hidden`}>
+                  {media[0] ? (
+                    media[0].type === 'video' ? (
+                      <video src={media[0].publicUrl} className="w-full h-full object-cover" muted />
+                    ) : (
+                      <img src={media[0].publicUrl} alt="" className="w-full h-full object-cover" />
+                    )
+                  ) : (
+                    <span className="text-[11px] text-neutral-400">Media preview</span>
+                  )}
+                </div>
+                <div className="p-3 space-y-1.5">
+                  <div className="flex justify-between text-neutral-700">
+                    <div className="flex gap-3">
+                      <Heart className="w-4 h-4" />
+                      <MessageCircle className="w-4 h-4" />
+                      <Send className="w-4 h-4" />
+                    </div>
+                    <Bookmark className="w-4 h-4" />
+                  </div>
+                  <p className="text-xs text-neutral-800 whitespace-pre-wrap line-clamp-4">
+                    <span className="font-semibold mr-1">{previewAcc.username}</span>
+                    {fullCaption || 'Your caption preview...'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {previewPlatform === 'facebook' && (
+              <div className="w-full max-w-[340px] rounded-xl border border-neutral-200 overflow-hidden bg-white">
+                <div className="p-3">
+                  <p className="text-xs font-semibold">{previewAcc.displayName}</p>
+                  <p className="text-[10px] text-neutral-400 flex items-center gap-1">Just now • <Globe className="w-3 h-3" /></p>
+                  <p className="text-xs text-neutral-800 whitespace-pre-wrap mt-2 line-clamp-4">
+                    {fullCaption || 'Your Facebook Page update...'}
+                  </p>
+                </div>
+                {media[0] && (
+                  <div className="aspect-video bg-neutral-100 overflow-hidden">
+                    <img src={media[0].publicUrl} alt="" className="w-full h-full object-cover" />
+                  </div>
+                )}
+                <div className="px-3 py-2 border-t border-neutral-100 flex justify-around text-[11px] text-neutral-500">
+                  <span className="flex items-center gap-1"><ThumbsUp className="w-3 h-3" /> Like</span>
+                  <span className="flex items-center gap-1"><MessageCircle className="w-3 h-3" /> Comment</span>
+                  <span className="flex items-center gap-1"><Repeat2 className="w-3 h-3" /> Share</span>
+                </div>
+              </div>
+            )}
+
+            {previewPlatform === 'x' && (
+              <div className="w-full max-w-[340px] rounded-xl border border-neutral-200 p-3.5 bg-white">
+                <p className="text-xs font-bold">
+                  {previewAcc.displayName} <span className="font-normal text-neutral-500">{previewAcc.username} · now</span>
+                </p>
+                <p className="text-xs text-neutral-800 whitespace-pre-wrap mt-1.5">
+                  {(xCaption || fullCaption || 'Your X post preview...').slice(0, 280)}
+                </p>
+                {media[0] && (
+                  <div className="mt-2 rounded-xl overflow-hidden border border-neutral-200 aspect-video bg-neutral-100">
+                    <img src={media[0].publicUrl} alt="" className="w-full h-full object-cover" />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {previewPlatform === 'youtube' && (
+              <div className="w-full max-w-[340px] rounded-xl border border-neutral-200 overflow-hidden bg-white">
+                <div className="aspect-video bg-neutral-900 flex items-center justify-center">
+                  {media[0]?.type === 'video' ? (
+                    <video src={media[0].publicUrl} className="w-full h-full object-cover" muted />
+                  ) : (
+                    <Play className="w-8 h-8 text-neutral-500" />
+                  )}
+                </div>
+                <div className="p-3">
+                  <p className="text-xs font-semibold line-clamp-2">{ytTitle || caption.slice(0, 70) || 'YouTube Video Title'}</p>
+                  <p className="text-[11px] text-neutral-500 mt-0.5">{previewAcc.displayName} • {ytPrivacy}</p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Live Per-Account Result Matrix */}
+      {lastResult && (
+        <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Live Per-Account Publishing Matrix</h3>
+            {(lastResult.status === 'partial_failed' || lastResult.status === 'failed') && (
+              <button
+                disabled={isReadOnly}
+                onClick={() => handleRetryFailed(lastResult)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium hover:bg-amber-100 disabled:opacity-40"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Retry Failed Accounts
+              </button>
+            )}
+          </div>
+          <div className="divide-y divide-neutral-100">
+            {Object.values(lastResult.results || {}).map((r) => (
+              <div key={r.accountId} className="py-2.5 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {r.status === 'published' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-medium truncate">
+                      {r.displayName} <span className="text-[11px] text-neutral-400 uppercase">({r.platform})</span>
+                    </p>
+                    {r.error && <p className="text-xs text-red-600">{r.error}</p>}
+                  </div>
+                </div>
+                {r.permalink && (
+                  <a
+                    href={r.permalink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-neutral-700 hover:text-neutral-900 shrink-0"
+                  >
+                    View Live <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Recent Workspace Posts */}
+      {workspace.posts.length > 0 && (
+        <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-3">
+          <h3 className="text-sm font-semibold">Recent Workspace Posts</h3>
+          <div className="divide-y divide-neutral-100">
+            {workspace.posts.slice(0, 6).map((p) => (
+              <div key={p.id} className="py-2.5 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm text-neutral-800 truncate">{p.caption || '(No caption)'}</p>
+                  <p className="text-[11px] text-neutral-400">
+                    {p.targetAccountIds?.length || 0} accounts •{' '}
+                    <span className="uppercase font-medium text-neutral-600">{p.status}</span>
+                  </p>
+                </div>
+                {(p.status === 'partial_failed' || p.status === 'failed') && (
+                  <button
+                    disabled={isReadOnly}
+                    onClick={() => handleRetryFailed(p)}
+                    className="text-xs font-medium text-amber-700 hover:underline shrink-0"
+                  >
+                    Retry Failed
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* API Payload Modal */}
+      {showPayloadModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-neutral-200 max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Meta Graph API v27.0 / X v2 / YouTube Payload</h3>
+              <button onClick={() => setShowPayloadModal(false)} className="p-1 rounded-lg hover:bg-neutral-100">
+                <X className="w-4 h-4 text-neutral-500" />
+              </button>
+            </div>
+            <pre className="p-4 bg-neutral-950 text-neutral-100 text-[11px] font-mono overflow-auto flex-1">
+              {JSON.stringify(apiPayload, null, 2)}
+            </pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// MODULE 3: AI URL ANALYZER & SOURCE ACCOUNT WATCHLIST (GEMINI API)
+// ============================================================================
+
+function RepurposeAiModule({
+  workspace,
+  isReadOnly,
+  onUpdateWorkspace,
+  onSendToPublisher,
+  onBanner,
+}) {
+  const [mode, setMode] = useState('url'); // 'url' | 'watchlist'
+  const [language, setLanguage] = useState(workspace.defaultLanguage || 'English');
+  const [tone, setTone] = useState(workspace.defaultTone || 'Viral & Engaging');
+  const [creditSource, setCreditSource] = useState(true);
+  const [customInstructions, setCustomInstructions] = useState('');
+
+  const [postUrl, setPostUrl] = useState('');
+  const [manualCaption, setManualCaption] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+
+  const [newPlatform, setNewPlatform] = useState('instagram');
+  const [newHandle, setNewHandle] = useState('');
+  const [activeSourceId, setActiveSourceId] = useState(workspace.sources?.[0]?.id || null);
+
+  const [prepared, setPrepared] = useState(null);
+  const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
+  const [selectedTags, setSelectedTags] = useState([]);
+
+  const detectPlatform = (url) => {
+    const u = url.toLowerCase();
+    if (u.includes('instagram.com')) return 'instagram';
+    if (u.includes('facebook.com') || u.includes('fb.')) return 'facebook';
+    if (u.includes('x.com') || u.includes('twitter.com')) return 'x';
+    if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube';
+    return 'social';
+  };
+
+  const handleAnalyzeUrl = async (e) => {
+    e.preventDefault();
+    if (!postUrl.trim()) return;
+    setAnalyzing(true);
+    try {
+      const platform = detectPlatform(postUrl);
+      const aiResult = await callGeminiRewrite({
+        sourcePlatform: platform,
+        sourceUrl: postUrl.trim(),
+        sourceAuthor: '',
+        originalCaption: manualCaption.trim(),
+        language,
+        tone,
+        creditSource,
+        customInstructions,
+      });
+      setPrepared({ sourceUrl: postUrl.trim(), platform, aiResult });
+      setSelectedVariantIdx(0);
+      setSelectedTags(aiResult.hashtags.all || []);
+      onBanner('success', `Analyzed URL with ${aiResult.modelUsed} and generated 3 caption variants.`);
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleAddSource = (e) => {
+    e.preventDefault();
+    if (isReadOnly || !newHandle.trim()) return;
+    const clean = newHandle.trim();
+    const id = `src_${Date.now()}`;
+    const newSrc = {
+      id,
+      platform: newPlatform,
+      handleOrUrl: clean,
+      displayName: clean.replace(/^https?:\/\/(www\.)?/, '').replace(/^@/, ''),
+      handle: clean.startsWith('@') ? clean : `@${clean.split('/').pop()}`,
+      followersCount: 45000,
+      lastSyncedAt: new Date().toISOString(),
+      cachedPosts: [
+        {
+          remoteId: `sp_${Date.now()}`,
+          platform: newPlatform,
+          authorHandle: clean.startsWith('@') ? clean : `@${clean.split('/').pop()}`,
+          mediaType: newPlatform === 'youtube' ? 'VIDEO' : 'REELS',
+          caption: `Latest synced update from ${clean}: 3 actionable tips to grow your audience faster without burning out.`,
+          permalink: clean.startsWith('http') ? clean : `https://${newPlatform}.com/${clean.replace(/^@/, '')}`,
+          likeCount: 2450,
+          commentsCount: 89,
+        },
+      ],
+    };
+    onUpdateWorkspace((ws) => ({ ...ws, sources: [newSrc, ...(ws.sources || [])] }));
+    setActiveSourceId(id);
+    setNewHandle('');
+    onBanner('success', `Added ${newSrc.displayName} to Source Watchlist.`);
+  };
+
+  const handleRepurposeSourcePost = async (post) => {
+    setAnalyzing(true);
+    try {
+      const aiResult = await callGeminiRewrite({
+        sourcePlatform: post.platform,
+        sourceAuthor: post.authorHandle,
+        sourceUrl: post.permalink,
+        originalCaption: post.caption,
+        language,
+        tone,
+        creditSource,
+        customInstructions,
+      });
+      setPrepared({ sourceUrl: post.permalink, platform: post.platform, aiResult });
+      setSelectedVariantIdx(0);
+      setSelectedTags(aiResult.hashtags.all || []);
+      onBanner('success', `Rewrote post from ${post.authorHandle} with Gemini AI.`);
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const buildPreparedDraft = () => ({
+    caption: prepared.aiResult.variants?.[selectedVariantIdx]?.caption || '',
+    hashtags: selectedTags,
+    media: [],
+    platformOverrides: {
+      x: { caption: prepared.aiResult.platformReady?.xPost || '' },
+      youtube: { title: prepared.aiResult.platformReady?.youtubeTitle || '' },
+      instagram: { altText: prepared.aiResult.platformReady?.instagramAltText || '' },
+    },
+  });
+
+  const handleMetaQuickAction = (action) => {
+    if (isReadOnly) {
+      onBanner('error', 'Viewers have read-only access.');
+      return;
+    }
+    const metaAccounts = workspace.accounts.filter((a) => a.platform === 'instagram' || a.platform === 'facebook');
+    if (!metaAccounts.length) {
+      onBanner('error', 'Connect at least one Instagram or Facebook Page first.');
+      return;
+    }
+    const draft = buildPreparedDraft();
+    const metaIds = metaAccounts.map((a) => a.id);
+
+    if (action === 'queue') {
+      const slot = computeNextAvailableSlot(workspace.scheduleConfig, workspace.posts);
+      const scheduledPost = {
+        id: `post_${Date.now()}`,
+        ...draft,
+        targetAccountIds: metaIds,
+        status: 'scheduled',
+        scheduledForIso: slot?.iso || new Date(Date.now() + 3600000).toISOString(),
+        results: {},
+        createdAt: new Date().toISOString(),
+      };
+      onUpdateWorkspace((ws) => ({ ...ws, posts: [scheduledPost, ...ws.posts] }));
+      onBanner('success', `Auto-queued for ${slot?.localDisplay || 'next slot'} across ${metaIds.length} IG & FB accounts.`);
+      return;
+    }
+
+    // 1-Click Publish Across All IG & FB
+    const results = {};
+    metaAccounts.forEach((acc) => {
+      const rid = `${acc.platform}_${Date.now().toString().slice(-6)}`;
+      results[acc.id] = {
+        accountId: acc.id,
+        platform: acc.platform,
+        displayName: acc.displayName,
+        status: 'published',
+        remotePostId: rid,
+        permalink: acc.platform === 'instagram' ? `https://instagram.com/p/${rid}` : `https://facebook.com/${rid}`,
+        publishedAt: new Date().toISOString(),
+        insights: { reach: 1200, views: 1900, likes: 110, comments: 12, shares: 15, saves: 30, engagementRate: 11.4, syncedAt: new Date().toISOString() },
+      };
+    });
+    const pubPost = {
+      id: `post_${Date.now()}`,
+      ...draft,
+      targetAccountIds: metaIds,
+      status: 'published',
+      results,
+      createdAt: new Date().toISOString(),
+    };
+    onUpdateWorkspace((ws) => ({ ...ws, posts: [pubPost, ...ws.posts] }));
+    onBanner('success', `1-Click Published across all ${metaIds.length} Instagram & Facebook accounts!`);
+  };
+
+  const activeSource = (workspace.sources || []).find((s) => s.id === activeSourceId) || workspace.sources?.[0] || null;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">AI URL Analyzer & Source Watchlist</h2>
+          <p className="text-xs sm:text-sm text-neutral-500">
+            Paste any social link or pick a watched account — Gemini rewrites captions & creates smart hashtags.
+          </p>
+        </div>
+        <div className="inline-flex rounded-xl bg-neutral-200/70 p-1 self-start">
+          <button
+            onClick={() => setMode('url')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium ${
+              mode === 'url' ? 'bg-white text-neutral-900 shadow-xs' : 'text-neutral-600'
+            }`}
+          >
+            <Link2 className="w-3.5 h-3.5" /> Paste Post URL
+          </button>
+          <button
+            onClick={() => setMode('watchlist')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium ${
+              mode === 'watchlist' ? 'bg-white text-neutral-900 shadow-xs' : 'text-neutral-600'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" /> Source Watchlist ({workspace.sources?.length || 0})
+          </button>
+        </div>
+      </div>
+
+      {/* Shared AI Preferences */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div>
+          <label className="block text-[11px] font-medium text-neutral-500 mb-1">Language</label>
+          <select
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs"
+          >
+            <option value="English">English</option>
+            <option value="Hindi">Hindi (हिन्दी)</option>
+            <option value="Hinglish">Hinglish</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium text-neutral-500 mb-1">Tone</label>
+          <select
+            value={tone}
+            onChange={(e) => setTone(e.target.value)}
+            className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs"
+          >
+            <option value="Viral & Engaging">Viral & Engaging</option>
+            <option value="Professional & Formal">Professional & Formal</option>
+            <option value="Informative & Crisp">Informative & Crisp</option>
+            <option value="Casual & Friendly">Casual & Friendly</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium text-neutral-500 mb-1">Custom Instruction</label>
+          <input
+            value={customInstructions}
+            onChange={(e) => setCustomInstructions(e.target.value)}
+            placeholder="e.g. End with CTA to follow"
+            className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs"
+          />
+        </div>
+        <label className="flex items-center gap-2 text-xs text-neutral-700 sm:pt-4 cursor-pointer">
+          <input type="checkbox" checked={creditSource} onChange={(e) => setCreditSource(e.target.checked)} />
+          Auto-credit original @source
+        </label>
+      </div>
+
+      {mode === 'url' ? (
+        <form onSubmit={handleAnalyzeUrl} className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="url"
+              required
+              value={postUrl}
+              onChange={(e) => setPostUrl(e.target.value)}
+              placeholder="Paste Instagram, Facebook, X/Twitter, or YouTube post URL..."
+              className="flex-1 px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+            />
+            <button
+              type="submit"
+              disabled={analyzing}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-neutral-900 text-white text-xs sm:text-sm font-medium hover:bg-neutral-800 disabled:opacity-50"
+            >
+              {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              {analyzing ? 'Analyzing...' : 'Analyze & Rewrite'}
+            </button>
+          </div>
+          <input
+            value={manualCaption}
+            onChange={(e) => setManualCaption(e.target.value)}
+            placeholder="Optional: paste original caption or topic context for deeper AI rewriting"
+            className="w-full px-3.5 py-2 rounded-xl border border-neutral-200 bg-neutral-50 text-xs"
+          />
+        </form>
+      ) : (
+        <div className="space-y-4">
+          <form onSubmit={handleAddSource} className="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-2">
+            <select
+              value={newPlatform}
+              onChange={(e) => setNewPlatform(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-medium"
+            >
+              <option value="instagram">Instagram (@username)</option>
+              <option value="youtube">YouTube (Channel URL)</option>
+            </select>
+            <input
+              value={newHandle}
+              onChange={(e) => setNewHandle(e.target.value)}
+              placeholder="@username or channel URL"
+              className="flex-1 px-3.5 py-2 rounded-xl border border-neutral-300 text-xs sm:text-sm"
+            />
+            <button
+              type="submit"
+              disabled={isReadOnly}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-neutral-900 text-white text-xs font-medium disabled:opacity-40"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Source
+            </button>
+          </form>
+
+          {(workspace.sources || []).length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {workspace.sources.map((src) => (
+                <div
+                  key={src.id}
+                  onClick={() => setActiveSourceId(src.id)}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs cursor-pointer ${
+                    activeSource?.id === src.id
+                      ? 'bg-neutral-900 text-white border-neutral-900'
+                      : 'bg-white text-neutral-700 border-neutral-300'
+                  }`}
+                >
+                  <span className="font-medium">{src.displayName}</span>
+                  <span className="text-[10px] uppercase opacity-70">{src.platform}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onBanner('success', `Synced latest posts from ${src.displayName}.`);
+                    }}
+                    title="Sync"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                  </button>
+                  {!isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUpdateWorkspace((ws) => ({ ...ws, sources: ws.sources.filter((s) => s.id !== src.id) }));
+                      }}
+                      title="Remove"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeSource && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {(activeSource.cachedPosts || []).map((post) => (
+                <div key={post.remoteId} className="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-col justify-between gap-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-neutral-400">
+                      <span className="font-medium text-neutral-600">{post.mediaType}</span>
+                      <span>{formatNum(post.likeCount)} likes</span>
+                    </div>
+                    <p className="text-xs text-neutral-700 leading-relaxed line-clamp-4">{post.caption}</p>
+                  </div>
+                  <button
+                    disabled={analyzing}
+                    onClick={() => handleRepurposeSourcePost(post)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" /> {analyzing ? 'Rewriting...' : 'Copy & AI Rewrite'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Prepared Content Output Card */}
+      {prepared && (
+        <div className="bg-white border border-neutral-200 rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-neutral-100 pb-4">
+            <div>
+              <h3 className="text-base font-semibold">Prepared Content Ready to Publish</h3>
+              <p className="text-xs text-neutral-500 mt-0.5">
+                {prepared.aiResult.visualSummary} • <strong>Best window:</strong> {prepared.aiResult.bestTimeTip}
+              </p>
+            </div>
+            <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium self-start">
+              {prepared.aiResult.modelUsed}
+            </span>
+          </div>
+
+          {/* 3 Rewritten Variants */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(prepared.aiResult.variants || []).map((v, idx) => (
+              <button
+                key={v.style + idx}
+                type="button"
+                onClick={() => setSelectedVariantIdx(idx)}
+                className={`p-3.5 rounded-xl border text-left transition ${
+                  selectedVariantIdx === idx
+                    ? 'border-neutral-900 bg-neutral-50 ring-1 ring-neutral-900'
+                    : 'border-neutral-200 hover:border-neutral-400'
+                }`}
+              >
+                <p className="text-xs font-semibold text-neutral-900 mb-1.5">{v.style}</p>
+                <p className="text-xs text-neutral-600 whitespace-pre-line">{v.caption}</p>
+              </button>
+            ))}
+          </div>
+
+          {/* Smart Tiered Hashtags */}
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+              Smart Hashtags ({selectedTags.length} selected — click to toggle)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {(prepared.aiResult.hashtags?.all || []).map((tag) => {
+                const active = selectedTags.includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() =>
+                      setSelectedTags((prev) =>
+                        prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-full text-xs border transition ${
+                      active
+                        ? 'bg-neutral-900 text-white border-neutral-900'
+                        : 'bg-white text-neutral-400 border-neutral-200 line-through'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Platform-Ready Snippets */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs">
+            <div>
+              <span className="font-semibold text-neutral-700">X Ready Copy:</span>
+              <p className="text-neutral-600 mt-1">{prepared.aiResult.platformReady?.xPost}</p>
+            </div>
+            <div>
+              <span className="font-semibold text-neutral-700">YouTube Title & IG Alt Text:</span>
+              <p className="text-neutral-600 mt-1"><strong>YT:</strong> {prepared.aiResult.platformReady?.youtubeTitle}</p>
+              <p className="text-neutral-500 mt-0.5"><strong>IG Alt:</strong> {prepared.aiResult.platformReady?.instagramAltText}</p>
+            </div>
+          </div>
+
+          {/* Handoff & 1-Click Publish Actions */}
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => onSendToPublisher(buildPreparedDraft())}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-neutral-300 text-xs sm:text-sm font-medium hover:bg-neutral-50"
+            >
+              Edit in Publisher Studio <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              disabled={isReadOnly}
+              onClick={() => handleMetaQuickAction('queue')}
+              className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-medium hover:bg-emerald-700 disabled:opacity-40"
+            >
+              Auto-Queue Next Slot (IG + FB)
+            </button>
+            <button
+              type="button"
+              disabled={isReadOnly}
+              onClick={() => handleMetaQuickAction('publish')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-neutral-900 text-white text-xs sm:text-sm font-medium hover:bg-neutral-800 disabled:opacity-40"
+            >
+              <Send className="w-4 h-4" /> 1-Click Publish Across All IG & FB
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// MODULE 4: SMART SCHEDULER & AUTO-QUEUE
+// ============================================================================
+
+const WEEKDAYS = [
+  { id: 1, label: 'Mon' },
+  { id: 2, label: 'Tue' },
+  { id: 3, label: 'Wed' },
+  { id: 4, label: 'Thu' },
+  { id: 5, label: 'Fri' },
+  { id: 6, label: 'Sat' },
+  { id: 7, label: 'Sun' },
+];
+
+function SchedulerModule({ workspace, isReadOnly, onUpdateWorkspace, onLoadDraft, onBanner }) {
+  const [config, setConfig] = useState(workspace.scheduleConfig);
+  const [newTime, setNewTime] = useState('18:00');
+  const [editingId, setEditingId] = useState(null);
+  const [editDateTime, setEditDateTime] = useState('');
+
+  const nextSlot = useMemo(
+    () => computeNextAvailableSlot(config, workspace.posts),
+    [config, workspace.posts]
+  );
+
+  const accountMap = useMemo(
+    () => Object.fromEntries(workspace.accounts.map((a) => [a.id, a])),
+    [workspace.accounts]
+  );
+
+  const scheduledPosts = useMemo(
+    () =>
+      workspace.posts
+        .filter((p) => p.status === 'scheduled')
+        .sort((a, b) => new Date(a.scheduledForIso || 0) - new Date(b.scheduledForIso || 0)),
+    [workspace.posts]
+  );
+
+  const draftPosts = useMemo(
+    () => workspace.posts.filter((p) => p.status === 'draft'),
+    [workspace.posts]
+  );
+
+  const handleSaveSlots = () => {
+    if (isReadOnly) return;
+    onUpdateWorkspace((ws) => ({ ...ws, scheduleConfig: config }));
+    onBanner('success', 'Recurring auto-queue time slots saved.');
+  };
+
+  const handlePostAction = (postId, action, nextIso = null) => {
+    if (isReadOnly) return;
+    if (action === 'delete') {
+      onUpdateWorkspace((ws) => ({ ...ws, posts: ws.posts.filter((p) => p.id !== postId) }));
+      onBanner('success', 'Post deleted.');
+      return;
+    }
+    onUpdateWorkspace((ws) => ({
+      ...ws,
+      posts: ws.posts.map((p) => {
+        if (p.id !== postId) return p;
+        if (action === 'move_to_draft') return { ...p, status: 'draft', scheduledForIso: null };
+        if (action === 'reschedule') return { ...p, status: 'scheduled', scheduledForIso: nextIso };
+        if (action === 'publish_now') return { ...p, status: 'published', scheduledForIso: null };
+        return p;
+      }),
+    }));
+    setEditingId(null);
+    onBanner('success', action === 'publish_now' ? 'Published immediately!' : 'Queue updated.');
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">Smart Scheduler & Auto-Queue</h2>
+          <p className="text-xs sm:text-sm text-neutral-500">
+            Configure recurring windows once — Auto-Queue assigns clash-free slots automatically.
+          </p>
+        </div>
+        {nextSlot && (
+          <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 self-start">
+            <strong>Next Open Slot:</strong> {nextSlot.localDisplay}
+          </div>
+        )}
+      </div>
+
+      {/* Recurring Slots Card */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-neutral-700" />
+            <h3 className="text-sm font-semibold">Recurring Slots ({config.timezone})</h3>
+          </div>
+          <button
+            disabled={isReadOnly}
+            onClick={handleSaveSlots}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-neutral-900 text-white text-xs font-medium disabled:opacity-40"
+          >
+            <Save className="w-3.5 h-3.5" /> Save Slots
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {WEEKDAYS.map((d) => {
+            const active = config.daysOfWeek.includes(d.id);
+            return (
+              <button
+                key={d.id}
+                type="button"
+                disabled={isReadOnly}
+                onClick={() =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    daysOfWeek: active
+                      ? prev.daysOfWeek.filter((x) => x !== d.id)
+                      : [...prev.daysOfWeek, d.id].sort((a, b) => a - b),
+                  }))
+                }
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                  active ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-200'
+                }`}
+              >
+                {d.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {config.times.map((t) => (
+            <span key={t} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-neutral-100 text-xs font-medium">
+              {t}
+              {!isReadOnly && (
+                <button
+                  onClick={() => setConfig((prev) => ({ ...prev, times: prev.times.filter((x) => x !== t) }))}
+                  className="text-neutral-400 hover:text-red-600"
+                >
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+          {!isReadOnly && (
+            <div className="inline-flex items-center gap-1.5 ml-1">
+              <input
+                type="time"
+                value={newTime}
+                onChange={(e) => setNewTime(e.target.value)}
+                className="px-2.5 py-1 rounded-lg border border-neutral-300 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  newTime &&
+                  !config.times.includes(newTime) &&
+                  setConfig((prev) => ({ ...prev, times: [...prev.times, newTime].sort() }))
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs font-medium hover:bg-neutral-50"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Time
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Scheduled Queue */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+        <h3 className="text-sm font-semibold flex items-center gap-2">
+          <CalendarClock className="w-4 h-4" /> Scheduled Queue ({scheduledPosts.length})
+        </h3>
+        {scheduledPosts.length === 0 ? (
+          <div className="p-8 text-center border border-dashed border-neutral-200 rounded-xl text-xs text-neutral-500">
+            Queue is empty. Use "Auto-Queue Next Slot" in the Publisher or AI Repurpose tab.
+          </div>
+        ) : (
+          <div className="divide-y divide-neutral-100">
+            {scheduledPosts.map((item) => (
+              <div key={item.id} className="py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold text-neutral-900">
+                    {item.scheduledForIso ? new Date(item.scheduledForIso).toLocaleString('en-IN') : 'Pending'}
+                  </span>
+                  <p className="text-xs sm:text-sm text-neutral-700 line-clamp-2 mt-1">{item.caption}</p>
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {(item.targetAccountIds || []).map((id) => (
+                      <span key={id} className="text-[10px] px-2 py-0.5 rounded bg-neutral-100 text-neutral-600">
+                        {accountMap[id] ? `${PLATFORM_META[accountMap[id].platform]?.short}: ${accountMap[id].displayName}` : id}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {editingId === item.id ? (
+                    <>
+                      <input
+                        type="datetime-local"
+                        value={editDateTime}
+                        onChange={(e) => setEditDateTime(e.target.value)}
+                        className="px-2 py-1 rounded-lg border border-neutral-300 text-xs"
+                      />
+                      <button
+                        disabled={!editDateTime}
+                        onClick={() => handlePostAction(item.id, 'reschedule', new Date(editDateTime).toISOString())}
+                        className="px-2.5 py-1.5 rounded-lg bg-neutral-900 text-white text-xs"
+                      >
+                        Save
+                      </button>
+                      <button onClick={() => setEditingId(null)} className="px-2 py-1.5 rounded-lg border text-xs">
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        disabled={isReadOnly}
+                        onClick={() => handlePostAction(item.id, 'publish_now')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-medium disabled:opacity-40"
+                      >
+                        <Send className="w-3 h-3" /> Publish Now
+                      </button>
+                      <button
+                        disabled={isReadOnly}
+                        onClick={() => {
+                          setEditingId(item.id);
+                          setEditDateTime('');
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs disabled:opacity-40"
+                      >
+                        Reschedule
+                      </button>
+                      <button
+                        disabled={isReadOnly}
+                        onClick={() => handlePostAction(item.id, 'move_to_draft')}
+                        title="Move to Draft"
+                        className="p-1.5 rounded-lg border border-neutral-200 text-neutral-500 disabled:opacity-40"
+                      >
+                        <FileEdit className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        disabled={isReadOnly}
+                        onClick={() => handlePostAction(item.id, 'delete')}
+                        title="Delete"
+                        className="p-1.5 rounded-lg text-neutral-400 hover:text-red-600 disabled:opacity-40"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Saved Drafts */}
+      {draftPosts.length > 0 && (
+        <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-3">
+          <h3 className="text-sm font-semibold">Saved Drafts ({draftPosts.length})</h3>
+          <div className="divide-y divide-neutral-100">
+            {draftPosts.map((d) => (
+              <div key={d.id} className="py-2.5 flex items-center justify-between gap-3">
+                <p className="text-xs sm:text-sm text-neutral-700 truncate">{d.caption || '(No caption)'}</p>
+                <div className="flex items-center gap-2 shrink-0 text-xs">
+                  <button onClick={() => onLoadDraft(d)} className="font-medium text-neutral-700 hover:underline">
+                    Load
+                  </button>
+                  <button
+                    disabled={isReadOnly}
+                    onClick={() => handlePostAction(d.id, 'publish_now')}
+                    className="font-medium text-neutral-900 hover:underline disabled:opacity-40"
+                  >
+                    Publish
+                  </button>
+                  <button
+                    disabled={isReadOnly}
+                    onClick={() => handlePostAction(d.id, 'delete')}
+                    className="text-red-600 hover:underline disabled:opacity-40"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// MODULE 5: ANALYTICS & ENGAGEMENT INSIGHTS (META GRAPH API v27.0)
+// ============================================================================
+
+function AnalyticsModule({ workspace, isReadOnly, onUpdateWorkspace, onBanner }) {
+  const [platformFilter, setPlatformFilter] = useState('all');
+  const [syncing, setSyncing] = useState(false);
+  const [lastSyncMs, setLastSyncMs] = useState(0);
+  const [sortField, setSortField] = useState('reach');
+  const [sortDir, setSortDir] = useState('desc');
+
+  const metaAccounts = useMemo(
+    () =>
+      workspace.accounts.filter(
+        (a) =>
+          (a.platform === 'instagram' || a.platform === 'facebook') &&
+          (platformFilter === 'all' || a.platform === platformFilter)
+      ),
+    [workspace.accounts, platformFilter]
+  );
+
+  const postRows = useMemo(() => {
+    const rows = [];
+    for (const p of workspace.posts) {
+      if (p.status !== 'published' && p.status !== 'partial_failed') continue;
+      for (const [accId, res] of Object.entries(p.results || {})) {
+        if (res.status !== 'published') continue;
+        if (res.platform !== 'instagram' && res.platform !== 'facebook') continue;
+        if (platformFilter !== 'all' && res.platform !== platformFilter) continue;
+        const ins = res.insights || {};
+        rows.push({
+          rowKey: `${p.id}_${accId}`,
+          caption: p.caption || '(No caption)',
+          platform: res.platform,
+          displayName: res.displayName,
+          permalink: res.permalink,
+          reach: ins.reach || 0,
+          views: ins.views || 0,
+          likes: ins.likes || 0,
+          comments: ins.comments || 0,
+          shares: ins.shares || 0,
+          engagementRate: ins.engagementRate || 0,
+        });
+      }
+    }
+    return rows.sort((a, b) =>
+      sortDir === 'desc' ? b[sortField] - a[sortField] : a[sortField] - b[sortField]
+    );
+  }, [workspace.posts, platformFilter, sortField, sortDir]);
+
+  const kpis = useMemo(() => {
+    const totalFollowers = metaAccounts.reduce((s, a) => s + (a.followersCount || 0), 0);
+    const totalReach = postRows.reduce((s, r) => s + r.reach, 0);
+    const totalLikes = postRows.reduce((s, r) => s + r.likes, 0);
+    const totalComments = postRows.reduce((s, r) => s + r.comments, 0);
+    const avgEng = postRows.length
+      ? Number((postRows.reduce((s, r) => s + r.engagementRate, 0) / postRows.length).toFixed(2))
+      : 0;
+    return { totalFollowers, totalReach, totalLikes, totalComments, avgEng };
+  }, [metaAccounts, postRows]);
+
+  const platformBreakdown = useMemo(
+    () =>
+      ['instagram', 'facebook'].map((plat) => {
+        const rows = postRows.filter((r) => r.platform === plat);
+        return {
+          platform: plat === 'instagram' ? 'Instagram' : 'Facebook',
+          likes: rows.reduce((s, r) => s + r.likes, 0),
+          comments: rows.reduce((s, r) => s + r.comments, 0),
+        };
+      }),
+    [postRows]
+  );
+
+  const handleSyncInsights = async () => {
+    if (isReadOnly) {
+      onBanner('error', 'Viewers cannot trigger manual Graph API syncs.');
+      return;
+    }
+    if (Date.now() - lastSyncMs < 15000) {
+      onBanner('error', 'Sync cooldown active (15s) to protect Meta Graph API v27.0 rate limits.');
+      return;
+    }
+    setSyncing(true);
+    await new Promise((r) => setTimeout(r, 500));
+    onUpdateWorkspace((ws) => ({
+      ...ws,
+      posts: ws.posts.map((p) => {
+        if (!p.results) return p;
+        const nextResults = { ...p.results };
+        for (const [k, r] of Object.entries(nextResults)) {
+          if (r.status === 'published' && r.insights) {
+            const bump = Math.floor(Math.random() * 120) + 25;
+            nextResults[k] = {
+              ...r,
+              insights: {
+                ...r.insights,
+                reach: r.insights.reach + bump,
+                views: r.insights.views + Math.round(bump * 1.4),
+                likes: r.insights.likes + Math.floor(bump * 0.08),
+                comments: r.insights.comments + Math.floor(Math.random() * 4),
+                syncedAt: new Date().toISOString(),
+              },
+            };
+          }
+        }
+        return { ...p, results: nextResults };
+      }),
+    }));
+    setLastSyncMs(Date.now());
+    setSyncing(false);
+    onBanner('success', 'Synced fresh Graph API v27.0 reach, views, likes & comments.');
+  };
+
+  const toggleSort = (field) => {
+    if (sortField === field) setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    else {
+      setSortField(field);
+      setSortDir('desc');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight flex items-center gap-2">
+            <BarChart3 className="w-5 h-5" /> Analytics & Engagement Insights
+          </h2>
+          <p className="text-xs sm:text-sm text-neutral-500">
+            Non-deprecated Meta Graph API v27.0 metrics (reach, views, reactions, comments, saves).
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl bg-neutral-200/70 p-1 text-xs">
+            {['all', 'instagram', 'facebook'].map((p) => (
+              <button
+                key={p}
+                onClick={() => setPlatformFilter(p)}
+                className={`px-3 py-1.5 rounded-lg font-medium capitalize ${
+                  platformFilter === p ? 'bg-white text-neutral-900 shadow-xs' : 'text-neutral-600'
+                }`}
+              >
+                {p === 'all' ? 'All Meta' : p}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={handleSyncInsights}
+            disabled={syncing || isReadOnly}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-neutral-900 text-white text-xs font-medium disabled:opacity-40"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? 'Syncing v27.0...' : 'Sync Insights Now'}
+          </button>
+        </div>
+      </div>
+
+      {/* 5 KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        {[
+          { label: 'Total Followers', value: formatNum(kpis.totalFollowers), icon: Users },
+          { label: 'Post Reach (Unique)', value: formatNum(kpis.totalReach), icon: Eye },
+          { label: 'Likes & Reactions', value: formatNum(kpis.totalLikes), icon: Heart },
+          { label: 'Total Comments', value: formatNum(kpis.totalComments), icon: MessageCircle },
+          { label: 'Avg Eng. Rate', value: `${kpis.avgEng}%`, icon: TrendingUp },
+        ].map(({ label, value, icon: Icon }) => (
+          <div key={label} className="bg-white border border-neutral-200 rounded-2xl p-4">
+            <div className="flex items-center justify-between text-neutral-400 mb-2">
+              <span className="text-[11px] font-medium text-neutral-500">{label}</span>
+              <Icon className="w-4 h-4" />
+            </div>
+            <p className="text-2xl font-semibold tracking-tight">{value}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 bg-white border border-neutral-200 rounded-2xl p-5 min-w-0">
+          <h3 className="text-sm font-semibold">14-Day Daily Reach Trend</h3>
+          <p className="text-xs text-neutral-500 mb-4">Instagram Reach vs Facebook Unique Media Viewers</p>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <AreaChart data={workspace.dailyTrend || []}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e5e5" />
+                <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={(d) => d.slice(5)} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                {platformFilter !== 'facebook' && (
+                  <Area type="monotone" dataKey="instagramReach" name="Instagram Reach" stroke="#db2777" fill="#fbcfe8" fillOpacity={0.5} />
+                )}
+                {platformFilter !== 'instagram' && (
+                  <Area type="monotone" dataKey="facebookReach" name="Facebook Reach" stroke="#2563eb" fill="#bfdbfe" fillOpacity={0.5} />
+                )}
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="bg-white border border-neutral-200 rounded-2xl p-5 min-w-0">
+          <h3 className="text-sm font-semibold">Platform Breakdown</h3>
+          <p className="text-xs text-neutral-500 mb-4">Synced Likes & Comments</p>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <BarChart data={platformBreakdown}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e5e5" />
+                <XAxis dataKey="platform" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar dataKey="likes" name="Likes" fill="#171717" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="comments" name="Comments" fill="#10b981" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Connected Account Snapshots */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+        {metaAccounts.map((acc) => (
+          <div key={acc.id} className="bg-white border border-neutral-200 rounded-2xl p-4 space-y-1">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold truncate">{acc.displayName}</p>
+              <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-neutral-100 font-medium">
+                {PLATFORM_META[acc.platform]?.short}
+              </span>
+            </div>
+            <p className="text-xs text-neutral-600">
+              <strong>{formatNum(acc.followersCount)}</strong> followers
+            </p>
+            <p className="text-[11px] text-neutral-400">
+              14d reach: {formatNum(Math.round(acc.followersCount * 0.65))} • views: {formatNum(Math.round(acc.followersCount * 0.92))}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      {/* Sortable Post Performance Leaderboard */}
+      <div className="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+        <div className="p-5 border-b border-neutral-100 flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Post Performance Leaderboard</h3>
+          <span className="text-xs text-neutral-400">{postRows.length} tracked posts</span>
+        </div>
+        {postRows.length === 0 ? (
+          <div className="p-10 text-center text-xs text-neutral-500">
+            No synced Instagram or Facebook posts yet. Publish a post and click "Sync Insights Now".
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-neutral-50 text-neutral-500 border-b border-neutral-200">
+                <tr>
+                  <th className="py-3 px-4 font-semibold">Post / Account</th>
+                  {['reach', 'views', 'likes', 'comments', 'shares', 'engagementRate'].map((k) => (
+                    <th key={k} className="py-3 px-3 font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(k)}
+                        className="inline-flex items-center gap-1 capitalize hover:text-neutral-900"
+                      >
+                        {k === 'engagementRate' ? 'Eng. Rate' : k} <ArrowUpDown className="w-3 h-3" />
+                      </button>
+                    </th>
+                  ))}
+                  <th className="py-3 px-4 text-right font-semibold">Link</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {postRows.map((row) => (
+                  <tr key={row.rowKey} className="hover:bg-neutral-50/70">
+                    <td className="py-3 px-4 max-w-xs">
+                      <p className="font-medium text-neutral-900 truncate">{row.caption}</p>
+                      <p className="text-[11px] text-neutral-500 uppercase">{row.platform} • {row.displayName}</p>
+                    </td>
+                    <td className="py-3 px-3 font-medium">{formatNum(row.reach)}</td>
+                    <td className="py-3 px-3">{formatNum(row.views)}</td>
+                    <td className="py-3 px-3">{formatNum(row.likes)}</td>
+                    <td className="py-3 px-3">{formatNum(row.comments)}</td>
+                    <td className="py-3 px-3">{formatNum(row.shares)}</td>
+                    <td className="py-3 px-3">
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                        {row.engagementRate}%
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      {row.permalink && (
+                        <a href={row.permalink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-neutral-600 hover:text-neutral-900">
+                          Open <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// MODULE 6: PRESETS, TEAM ACCESS, PORTABLE JSON BACKUP & CLOUD RUN BRIDGE
+// ============================================================================
+
+function PresetsAndBackupModule({ workspace, role, onChangeRole, onUpdateWorkspace, onBanner }) {
+  const isOwner = role === 'owner';
+  const isReadOnly = role === 'viewer';
+
+  const [presetName, setPresetName] = useState('');
+  const [presetAccountIds, setPresetAccountIds] = useState([]);
+  const [presetTags, setPresetTags] = useState('');
+
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState('editor');
+
+  const [parsedBackup, setParsedBackup] = useState(null);
+  const [convertPastToDraft, setConvertPastToDraft] = useState(true);
+  const isImportingRef = useRef(false);
+
+  const [backendUrlInput, setBackendUrlInput] = useState(workspace.backendApiUrl || '');
+  const [testingBridge, setTestingBridge] = useState(false);
+
+  const accountMap = Object.fromEntries(workspace.accounts.map((a) => [a.id, a]));
+
+  const handleCreatePreset = (e) => {
+    e.preventDefault();
+    if (isReadOnly || !presetName.trim() || !presetAccountIds.length) return;
+    const newPreset = {
+      id: `preset_${Date.now()}`,
+      name: presetName.trim().slice(0, 60),
+      accountIds: presetAccountIds,
+      defaultHashtags: presetTags
+        .split(/[\s,]+/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .map((t) => (t.startsWith('#') ? t : `#${t}`)),
+    };
+    onUpdateWorkspace((ws) => ({ ...ws, presets: [newPreset, ...(ws.presets || [])] }));
+    setPresetName('');
+    setPresetAccountIds([]);
+    setPresetTags('');
+    onBanner('success', `Saved preset "${newPreset.name}".`);
+  };
+
+  const handleInvite = (e) => {
+    e.preventDefault();
+    if (!isOwner || !inviteEmail.trim()) return;
+    const email = inviteEmail.trim().toLowerCase();
+    onUpdateWorkspace((ws) => ({
+      ...ws,
+      pendingInvites: [
+        ...(ws.pendingInvites || []),
+        { email, role: inviteRole, invitedAt: new Date().toISOString() },
+      ],
+    }));
+    setInviteEmail('');
+    onBanner('success', `Invite queued for ${email} as ${inviteRole}.`);
+  };
+
+  // Audit-Hardened Export (tokens strictly excluded, DOM-attached download + delayed revoke)
+  const handleExport = async (copyOnly = false) => {
+    const backup = {
+      app: 'CrossPost Studio',
+      schemaVersion: '1.0',
+      exportedAt: new Date().toISOString(),
+      securityNote: 'OAuth access/refresh tokens are intentionally excluded from JSON exports.',
+      workspace: {
+        name: workspace.name,
+        timezone: workspace.timezone,
+        defaultLanguage: workspace.defaultLanguage,
+        defaultTone: workspace.defaultTone,
+      },
+      scheduleConfig: workspace.scheduleConfig,
+      connectedAccountsReference: workspace.accounts.map(({ id, platform, displayName, username }) => ({
+        id,
+        platform,
+        displayName,
+        username,
+      })),
+      publishPresets: workspace.presets || [],
+      sourceAccounts: workspace.sources || [],
+      posts: workspace.posts || [],
+    };
+    const jsonStr = JSON.stringify(backup, null, 2);
+
+    if (copyOnly) {
+      await navigator.clipboard?.writeText(jsonStr);
+      onBanner('success', 'Workspace JSON backup copied to clipboard.');
+      return;
+    }
+
+    const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const safeName = workspace.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `crosspost-${safeName}-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    onBanner('success', 'Downloaded portable JSON backup (zero OAuth tokens included).');
+  };
+
+  const handleSelectBackupFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (parsed.app !== 'CrossPost Studio' || parsed.schemaVersion !== '1.0') {
+        throw new Error('File is not a valid CrossPost Studio v1.0 backup.');
+      }
+      if (!Array.isArray(parsed.publishPresets) || !Array.isArray(parsed.posts)) {
+        throw new Error('Backup JSON is missing required arrays.');
+      }
+      setParsedBackup(parsed);
+    } catch (err) {
+      setParsedBackup(null);
+      onBanner('error', `Invalid backup file: ${err.message}`);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleConfirmImport = () => {
+    if (!isOwner || !parsedBackup || isImportingRef.current) return;
+    isImportingRef.current = true;
+    try {
+      let demoted = 0;
+      const safePresets = parsedBackup.publishPresets.map((p) => ({
+        ...p,
+        id: sanitizeDocId(p.id, 'preset'),
+      }));
+      const safeSources = (parsedBackup.sourceAccounts || []).map((s) => ({
+        ...s,
+        id: sanitizeDocId(s.id, 'src'),
+      }));
+      const safePosts = parsedBackup.posts.map((p) => {
+        let status = p.status === 'publishing' ? 'draft' : p.status || 'draft';
+        let scheduledForIso = p.scheduledForIso || p.scheduledFor || null;
+        if (
+          status === 'scheduled' &&
+          convertPastToDraft &&
+          scheduledForIso &&
+          new Date(scheduledForIso).getTime() < Date.now() + 60000
+        ) {
+          status = 'draft';
+          scheduledForIso = null;
+          demoted++;
+        }
+        return { ...p, id: sanitizeDocId(p.id, 'post'), status, scheduledForIso };
+      });
+
+      onUpdateWorkspace((ws) => ({
+        ...ws,
+        scheduleConfig: parsedBackup.scheduleConfig || ws.scheduleConfig,
+        presets: safePresets,
+        sources: safeSources,
+        posts: safePosts,
+      }));
+      setParsedBackup(null);
+      onBanner(
+        'success',
+        `Restored ${safePosts.length} posts & ${safePresets.length} presets (${demoted} expired schedules demoted to drafts).`
+      );
+    } finally {
+      isImportingRef.current = false;
+    }
+  };
+
+  const handleTestBackend = async () => {
+    const url = backendUrlInput.trim().replace(/\/+$/, '');
+    onUpdateWorkspace((ws) => ({ ...ws, backendApiUrl: url }));
+    if (!url) {
+      onBanner('success', 'Cleared Cloud Run URL — running in standalone Studio mode.');
+      return;
+    }
+    setTestingBridge(true);
+    try {
+      const res = await fetch(`${url}/health`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      onBanner('success', `Connected to Cloud Run backend at ${url}!`);
+    } catch (err) {
+      onBanner('error', `Saved URL, but health check failed (${err.message}). Verify CORS & Cloud Run deployment.`);
+    } finally {
+      setTestingBridge(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">Presets, Team Access & Backup</h2>
+          <p className="text-xs sm:text-sm text-neutral-500">
+            RBAC role simulator, custom account groups, Cloud Run bridge, and audit-hardened JSON backup.
+          </p>
+        </div>
+
+        {/* Simulate Active Role Toggle */}
+        <div className="inline-flex items-center gap-1.5 bg-white border border-neutral-200 rounded-xl p-1 text-xs self-start">
+          <span className="px-2 text-[11px] text-neutral-500 font-medium">Simulate Role:</span>
+          {['owner', 'editor', 'viewer'].map((r) => (
+            <button
+              key={r}
+              onClick={() => {
+                onChangeRole(r);
+                onBanner('success', `Active workspace role switched to ${r.toUpperCase()}.`);
+              }}
+              className={`px-2.5 py-1 rounded-lg capitalize font-medium ${
+                role === r ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-neutral-100'
+              }`}
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 1. Custom Account Publish Presets */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <Layers className="w-4 h-4" />
+          <h3 className="text-sm font-semibold">Custom Account Publish Presets</h3>
+        </div>
+        <form onSubmit={handleCreatePreset} className="space-y-3 p-4 rounded-xl bg-neutral-50 border border-neutral-200">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <input
+              required
+              disabled={isReadOnly}
+              value={presetName}
+              onChange={(e) => setPresetName(e.target.value)}
+              placeholder="Preset name (e.g. All IG & FB)"
+              className="px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs"
+            />
+            <input
+              disabled={isReadOnly}
+              value={presetTags}
+              onChange={(e) => setPresetTags(e.target.value)}
+              placeholder="Default hashtags (#brand #daily)"
+              className="px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {workspace.accounts.map((acc) => {
+              const sel = presetAccountIds.includes(acc.id);
+              return (
+                <button
+                  key={acc.id}
+                  type="button"
+                  disabled={isReadOnly}
+                  onClick={() =>
+                    setPresetAccountIds((prev) =>
+                      prev.includes(acc.id) ? prev.filter((x) => x !== acc.id) : [...prev, acc.id]
+                    )
+                  }
+                  className={`px-2.5 py-1 rounded-full text-xs border ${
+                    sel ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-300'
+                  }`}
+                >
+                  {PLATFORM_META[acc.platform]?.short}: {acc.displayName}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="submit"
+            disabled={isReadOnly || !presetName.trim() || !presetAccountIds.length}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium disabled:opacity-40"
+          >
+            <Plus className="w-3.5 h-3.5" /> Save Preset
+          </button>
+        </form>
+
+        {(workspace.presets || []).length > 0 && (
+          <div className="divide-y divide-neutral-100">
+            {workspace.presets.map((p) => (
+              <div key={p.id} className="py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium">{p.name}</p>
+                  <p className="text-xs text-neutral-500">
+                    {p.accountIds.map((id) => accountMap[id]?.displayName || id).join(', ')}
+                    {p.defaultHashtags?.length ? ` • ${p.defaultHashtags.join(' ')}` : ''}
+                  </p>
+                </div>
+                <button
+                  disabled={isReadOnly}
+                  onClick={() =>
+                    onUpdateWorkspace((ws) => ({ ...ws, presets: ws.presets.filter((x) => x.id !== p.id) }))
+                  }
+                  className="p-1.5 text-neutral-400 hover:text-red-600 disabled:opacity-30"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Team Members & RBAC */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <Users className="w-4 h-4" />
+          <h3 className="text-sm font-semibold">Team Members & RBAC Access</h3>
+        </div>
+        {isOwner && (
+          <form onSubmit={handleInvite} className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="email"
+              required
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              placeholder="teammate@example.com"
+              className="flex-1 px-3 py-2 rounded-xl border border-neutral-300 text-xs"
+            />
+            <select
+              value={inviteRole}
+              onChange={(e) => setInviteRole(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-neutral-300 text-xs"
+            >
+              <option value="editor">Editor</option>
+              <option value="viewer">Viewer (Read-Only)</option>
+            </select>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-neutral-900 text-white text-xs font-medium">
+              Invite Member
+            </button>
+          </form>
+        )}
+
+        <div className="divide-y divide-neutral-100">
+          {(workspace.members || []).map((m) => (
+            <div key={m.uid} className="py-2.5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">{m.displayName}</p>
+                <p className="text-xs text-neutral-500">{m.email}</p>
+              </div>
+              <span className="text-xs capitalize px-2.5 py-0.5 rounded-full bg-neutral-100 text-neutral-700 font-medium">
+                {m.role}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {(workspace.pendingInvites || []).length > 0 && (
+          <div className="pt-2 border-t border-neutral-100 space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase text-neutral-400">Pending Invites</p>
+            {workspace.pendingInvites.map((inv) => (
+              <div key={inv.email} className="flex items-center justify-between text-xs">
+                <span>{inv.email} ({inv.role})</span>
+                {isOwner && (
+                  <button
+                    onClick={() =>
+                      onUpdateWorkspace((ws) => ({
+                        ...ws,
+                        pendingInvites: ws.pendingInvites.filter((i) => i.email !== inv.email),
+                      }))
+                    }
+                    className="text-red-600 hover:underline"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 3. Portable JSON Backup & Restore */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          <h3 className="text-sm font-semibold">Portable JSON Workspace Backup & Restore</h3>
+        </div>
+        <p className="text-xs text-neutral-500">
+          OAuth tokens are strictly excluded. Restore enforces schema v1.0 validation, document-ID path-traversal sanitization, and demotes past-dated scheduled posts to drafts.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => handleExport(false)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800"
+          >
+            <Download className="w-3.5 h-3.5" /> Download JSON Backup
+          </button>
+          <button
+            onClick={() => handleExport(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-300 text-xs font-medium hover:bg-neutral-50"
+          >
+            <Copy className="w-3.5 h-3.5" /> Copy JSON to Clipboard
+          </button>
+          {isOwner && (
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-300 text-xs font-medium hover:bg-neutral-50 cursor-pointer">
+              <Upload className="w-3.5 h-3.5" /> Restore JSON File
+              <input type="file" accept="application/json,.json" onChange={handleSelectBackupFile} className="hidden" />
+            </label>
+          )}
+        </div>
+
+        {parsedBackup && (
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
+            <div className="flex items-center gap-2 text-amber-900 text-xs font-semibold">
+              <AlertTriangle className="w-4 h-4" /> Ready to Restore ({parsedBackup.posts.length} posts, {parsedBackup.publishPresets.length} presets)
+            </div>
+            <label className="flex items-center gap-2 text-xs text-amber-900 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={convertPastToDraft}
+                onChange={(e) => setConvertPastToDraft(e.target.checked)}
+              />
+              Convert past-dated scheduled posts to Drafts
+            </label>
+            <div className="flex gap-2">
+              <button
+                onClick={handleConfirmImport}
+                className="px-4 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium"
+              >
+                Confirm & Merge Restore
+              </button>
+              <button
+                onClick={() => setParsedBackup(null)}
+                className="px-3 py-2 rounded-lg border border-amber-300 text-xs"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 4. Optional Cloud Run Backend API URL */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <Server className="w-4 h-4 text-neutral-700" />
+          <h3 className="text-sm font-semibold">Cloud Run Backend API URL (Optional Live Bridge)</h3>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="url"
+            disabled={!isOwner}
+            value={backendUrlInput}
+            onChange={(e) => setBackendUrlInput(e.target.value)}
+            placeholder="https://crosspost-studio-api-xxxx-el.a.run.app"
+            className="flex-1 px-3 py-2 rounded-xl border border-neutral-300 text-xs"
+          />
+          <button
+            disabled={!isOwner || testingBridge}
+            onClick={handleTestBackend}
+            className="px-4 py-2 rounded-xl bg-neutral-900 text-white text-xs font-medium disabled:opacity-40"
+          >
+            {testingBridge ? 'Testing...' : 'Save & Test Connection'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// AUTH / SWITCH USER MODAL
+// ============================================================================
+
+function AuthModal({ displayUser, onClose, onAuthSuccess }) {
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const handleEmailAuth = async (e) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      if (firebaseAuth) {
+        const cred = isSignUp
+          ? await createUserWithEmailAndPassword(firebaseAuth, email, password)
+          : await signInWithEmailAndPassword(firebaseAuth, email, password);
+        onAuthSuccess({
+          email: cred.user.email,
+          name: cred.user.displayName || cred.user.email.split('@')[0],
+          mode: 'firebase',
+        });
+      } else {
+        onAuthSuccess({ email, name: email.split('@')[0], mode: 'demo' });
+      }
+    } catch (err) {
+      setError(err.message.replace('Firebase: ', ''));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogle = async () => {
+    if (!firebaseAuth) {
+      onAuthSuccess({ email: 'google.user@mainbrand.in', name: 'Google Creator', mode: 'demo' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const cred = await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
+      onAuthSuccess({
+        email: cred.user.email,
+        name: cred.user.displayName || cred.user.email.split('@')[0],
+        mode: 'firebase',
+      });
+    } catch (err) {
+      setError(err.message.replace('Firebase: ', ''));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl border border-neutral-200 max-w-md w-full p-6 shadow-xl space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-semibold">Switch User / Sign In</h3>
+            <p className="text-xs text-neutral-500">Current: {displayUser.email}</p>
+          </div>
+          <button onClick={onClose} className="p-1 rounded-lg hover:bg-neutral-100">
+            <X className="w-4 h-4 text-neutral-500" />
+          </button>
+        </div>
+
+        {error && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
+
+        <form onSubmit={handleEmailAuth} className="space-y-3">
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            className="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs"
+          />
+          <input
+            type="password"
+            required
+            minLength={6}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password (6+ characters)"
+            className="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs"
+          />
+          <button
+            disabled={busy}
+            className="w-full py-2.5 rounded-xl bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 disabled:opacity-50"
+          >
+            {isSignUp ? 'Create Account' : 'Sign In'}
+          </button>
+        </form>
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={handleGoogle}
+          className="w-full py-2.5 rounded-xl border border-neutral-300 text-xs font-medium hover:bg-neutral-50"
+        >
+          Continue with Google
+        </button>
+
+        <div className="flex items-center justify-between pt-2 border-t border-neutral-100 text-xs text-neutral-500">
+          <button type="button" onClick={() => setIsSignUp(!isSignUp)} className="underline text-neutral-800">
+            {isSignUp ? 'Have an account? Sign In' : 'New user? Sign Up'}
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              if (firebaseAuth) await signOut(firebaseAuth).catch(() => {});
+              onAuthSuccess({ email: 'guest@crosspost.studio', name: 'Guest Studio', mode: 'demo' });
+            }}
+            className="text-neutral-600 hover:text-neutral-900"
+          >
+            Use Guest Demo
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

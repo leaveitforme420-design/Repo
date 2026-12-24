@@ -1,0 +1,6 @@
+{
+  "name": "CrossPost Studio",
+  "description": "Cross-platform social publishing studio with connected accounts, 1-click multi-account composer, Gemini AI URL repurposing, smart scheduler, analytics, presets, and real-time cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
